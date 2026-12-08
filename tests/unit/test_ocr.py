@@ -7,6 +7,7 @@ and a corrupt image. Requires Tesseract installed in this VM.
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 
 import pytest
@@ -84,7 +85,11 @@ def corrupt_png(tmp_path: Path) -> Path:
 
 def test_tesseract_is_available():
     assert ocr_adapter.is_available() is True
-    assert ocr_adapter.tesseract_version() == "5.3.4"
+    version = ocr_adapter.tesseract_version()
+    # Any real version (5.3.4, 5.5.0, ...) — the exact version depends on
+    # the distro's tesseract package, so assert the shape, not the value.
+    assert version is not None
+    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", version), version
 
 
 def test_registry_ocr_pairs_supported():
