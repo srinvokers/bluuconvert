@@ -25,6 +25,7 @@ import io
 import os
 import shutil
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 from PIL import Image
@@ -180,28 +181,40 @@ def _require_text(text: str, what: str) -> str:
     return text
 
 
-def _render_pdf_pages(input_path: Path, options: ConversionOptions) -> list[Image.Image]:
+def _render_pdf_pages(
+    input_path: Path, options: ConversionOptions
+) -> Iterator[tuple[int, int, Image.Image]]:
+    """Yield ``(page_number, total_pages, PIL image)`` one page at a time.
+
+    Previously this built a list of every rendered page first: a
+    100-page PDF at 300 DPI is ~2.5 GB of PIL images held in RAM
+    before OCR even started. Streaming keeps at most one rendered
+    page in memory — the caller OCRs it, then drops it.
+    """
     import pypdfium2 as pdfium
 
     try:
         pdf = pdfium.PdfDocument(str(input_path))
     except Exception as exc:
         raise ConversionError(f"could not open PDF for OCR: {exc}") from exc
-    if len(pdf) == 0:
-        raise ConversionError("PDF has no pages to OCR")
-    if len(pdf) > MAX_OCR_PDF_PAGES:
-        raise ConversionError(
-            f"PDF has {len(pdf)} pages, over the {MAX_OCR_PDF_PAGES}-page "
-            "limit for OCR"
-        )
-    pages = []
     try:
+        total = len(pdf)
+        if total == 0:
+            raise ConversionError("PDF has no pages to OCR")
+        if total > MAX_OCR_PDF_PAGES:
+            raise ConversionError(
+                f"PDF has {total} pages, over the {MAX_OCR_PDF_PAGES}-page "
+                "limit for OCR"
+            )
         scale = OCR_DPI / 72.0
-        for page in pdf:
-            pages.append(page.render(scale=scale).to_pil())
-    except Exception as exc:
-        raise ConversionError(f"could not render PDF page for OCR: {exc}") from exc
-    return pages
+        for i, page in enumerate(pdf):
+            try:
+                image = page.render(scale=scale).to_pil()
+            except Exception as exc:
+                raise ConversionError(f"could not render PDF page for OCR: {exc}") from exc
+            yield i + 1, total, image
+    finally:
+        pdf.close()
 
 
 def convert(input_path: str | Path, output_path: str | Path, options: ConversionOptions) -> dict:
@@ -214,15 +227,17 @@ def convert(input_path: str | Path, output_path: str | Path, options: Conversion
     if suffix == "pdf":
         if target != "txt-ocr":
             raise ConversionError(f"unsupported OCR target for PDF: {target}")
-        pages = _render_pdf_pages(input_path, options)
-        texts = [
-            _ocr_image_text(page, f"page {i + 1} of {len(pages)} of the PDF")
-            for i, page in enumerate(pages)
-        ]
+        texts = []
+        pages = 0
+        for page_no, total, image in _render_pdf_pages(input_path, options):
+            texts.append(
+                _ocr_image_text(image, f"page {page_no} of {total} of the PDF")
+            )
+            pages = page_no
         text = "\n".join(texts)
         _require_text(text, "the PDF")
         output_path.write_text(text, encoding="utf-8")
-        return {"warning": None, "extra": {"pages": len(pages), "chars": len(text)}}
+        return {"warning": None, "extra": {"pages": pages, "chars": len(text)}}
     # Image -> TXT
     if target != "txt":
         raise ConversionError(f"unsupported OCR target for image: {target}")
@@ -248,12 +263,13 @@ def ocr_pdf_to_searchable_pdf(
     _require_available()
     options = options or ConversionOptions()
     input_path, output_path = Path(input_path), Path(output_path)
-    pages = _render_pdf_pages(input_path, options)
     timeout = ocr_timeout_seconds()
     texts: list[str] = []
+    pages = 0
     try:
         c = canvas.Canvas(str(output_path))
-        for pno, img in enumerate(pages):
+        for page_no, total, img in _render_pdf_pages(input_path, options):
+            pages = page_no
             width_px, height_px = img.size
             width_pt = width_px * 72.0 / OCR_DPI
             height_pt = height_px * 72.0 / OCR_DPI
@@ -263,7 +279,7 @@ def ocr_pdf_to_searchable_pdf(
             buf.seek(0)
             c.drawImage(ImageReader(buf), 0, 0, width=width_pt, height=height_pt)
             data = _ocr_image_data(
-                img, f"page {pno + 1} of {len(pages)} of the PDF", timeout
+                img, f"page {page_no} of {total} of the PDF", timeout
             )
             text_obj = c.beginText()
             text_obj.setTextRenderMode(3)  # invisible text
@@ -299,4 +315,4 @@ def ocr_pdf_to_searchable_pdf(
         raise ConversionError(f"building searchable PDF failed: {exc}") from exc
     full_text = "\n".join(texts)
     _require_text(full_text, "the PDF")
-    return {"warning": None, "extra": {"pages": len(pages), "chars": len(full_text)}}
+    return {"warning": None, "extra": {"pages": pages, "chars": len(full_text)}}

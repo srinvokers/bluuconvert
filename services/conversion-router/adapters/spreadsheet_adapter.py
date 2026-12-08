@@ -12,6 +12,11 @@ def can_handle(source: str, target: str) -> bool:
     return (source, target) in {("csv", "xlsx"), ("xlsx", "csv")}
 
 
+# A 25 MB CSV can be millions of rows held in an openpyxl Workbook in
+# memory; cap it so one upload cannot exhaust RAM.
+MAX_CSV_ROWS = 200_000
+
+
 def convert(input_path: str | Path, output_path: str | Path, options: ConversionOptions) -> dict:
     input_path, output_path = Path(input_path), Path(output_path)
     target = output_path.suffix.lstrip(".").lower()
@@ -29,16 +34,29 @@ def _csv_to_xlsx(input_path: Path, output_path: Path) -> dict:
     ws = wb.active
     ws.title = "Sheet1"
     rows = 0
+
+    def _append(row) -> None:
+        nonlocal rows
+        rows += 1
+        if rows > MAX_CSV_ROWS:
+            raise ConversionError(f"CSV has more than {MAX_CSV_ROWS} rows")
+        ws.append(row)
+
     try:
         with open(input_path, newline="", encoding="utf-8-sig") as fh:
             for row in csv.reader(fh):
-                ws.append(row)
-                rows += 1
+                _append(row)
     except UnicodeDecodeError:
+        # The UTF-8 read can fail mid-file, after some rows were already
+        # appended. Clear them (and reset the count) before re-reading
+        # as latin-1, or the output would contain the first chunk twice.
+        ws.delete_rows(1, ws.max_row)
+        rows = 0
         with open(input_path, newline="", encoding="latin-1") as fh:
             for row in csv.reader(fh):
-                ws.append(row)
-                rows += 1
+                _append(row)
+    except ConversionError:
+        raise
     except Exception as exc:
         raise ConversionError(f"could not read CSV: {exc}") from exc
     wb.save(str(output_path))
