@@ -1,4 +1,5 @@
-"""PDF operation endpoints: merge, split, compress, rotate, ocr, extract-text."""
+"""PDF operation endpoints: merge, split, compress, rotate, ocr, extract-text,
+watermark, page-numbers, extract-pages, delete-pages, extract-images."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Form, HTTPException, UploadFile
 
 from conversion_router.adapters import ocr_adapter, pdf_adapter
-from conversion_types.types import ConversionError
+from conversion_types.types import ConversionError, ConversionNotSupported
 from packages.shared.storage import new_file_id, outputs_dir
 from packages.validators.files import UploadValidationError
 
@@ -108,9 +109,16 @@ async def rotate(file: UploadFile, angle: int = Form(90), pages: str | None = Fo
 
 @router.post("/pdf/ocr")
 async def ocr(file: UploadFile):
-    # Tesseract is not installed in this VM: never fake OCR output.
     stored = await _one_pdf(file)
-    raise HTTPException(status_code=501, detail=ocr_adapter.OCR_MESSAGE)
+    out_path = _out_path("pdf")
+    try:
+        result = ocr_adapter.ocr_pdf_to_searchable_pdf(stored["storage_path"], out_path)
+    except ConversionNotSupported as exc:
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except ConversionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _finish(None, stored, out_path, "ocr.pdf",
+                   "application/pdf", {"warning": result["warning"], "extra": result["extra"]})
 
 
 @router.post("/pdf/extract-text")
@@ -121,3 +129,72 @@ async def extract_text(file: UploadFile):
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"text": text, "chars": len(text), "source_filename": stored["original_filename"]}
+
+
+@router.post("/pdf/watermark")
+async def watermark(
+    file: UploadFile,
+    text: str = Form(...),
+    opacity: float = Form(0.3),
+    position: str = Form("diagonal"),
+):
+    stored = await _one_pdf(file)
+    out_path = _out_path("pdf")
+    try:
+        result = pdf_adapter.watermark_pdf(
+            stored["storage_path"], out_path, text, opacity, position
+        )
+    except ConversionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _finish(None, stored, out_path, "watermarked.pdf",
+                   "application/pdf", {"warning": result["warning"], "extra": result["extra"]})
+
+
+@router.post("/pdf/page-numbers")
+async def page_numbers(file: UploadFile, format: str = Form("Page N of M")):
+    stored = await _one_pdf(file)
+    out_path = _out_path("pdf")
+    try:
+        result = pdf_adapter.stamp_page_numbers(stored["storage_path"], out_path, format)
+    except ConversionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _finish(None, stored, out_path, "numbered.pdf",
+                   "application/pdf", {"warning": result["warning"], "extra": result["extra"]})
+
+
+@router.post("/pdf/extract-pages")
+async def extract_pages(file: UploadFile, pages: str = Form(...)):
+    stored = await _one_pdf(file)
+    out_path = _out_path("pdf")
+    try:
+        result = pdf_adapter.extract_pages_pdf(stored["storage_path"], out_path, pages)
+    except ConversionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _finish(None, stored, out_path, "extracted.pdf",
+                   "application/pdf", {"warning": result["warning"], "extra": result["extra"]})
+
+
+@router.post("/pdf/delete-pages")
+async def delete_pages(file: UploadFile, pages: str = Form(...)):
+    stored = await _one_pdf(file)
+    out_path = _out_path("pdf")
+    try:
+        result = pdf_adapter.delete_pages(stored["storage_path"], out_path, pages)
+    except ConversionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _finish(None, stored, out_path, "deleted.pdf",
+                   "application/pdf", {"warning": result["warning"], "extra": result["extra"]})
+
+
+@router.post("/pdf/extract-images")
+async def extract_images(file: UploadFile):
+    stored = await _one_pdf(file)
+    out_path = _out_path("zip")
+    try:
+        result = pdf_adapter.extract_images(stored["storage_path"], out_path)
+    except ConversionError as exc:
+        if str(exc) == pdf_adapter.NO_IMAGES_MESSAGE:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _finish(None, stored, out_path, "images.zip",
+                   "application/zip", {"warning": result["warning"], "extra": result["extra"]})

@@ -117,8 +117,19 @@ call in practice; the job shape above applies.
 - `POST /api/v1/pdf/split` — `file` + `pages` (e.g. `1-2,4`) → split PDFs.
 - `POST /api/v1/pdf/compress` — `file` → smaller PDF.
 - `POST /api/v1/pdf/rotate` — `file` + `angle` (`90`/`180`/`270`) → rotated PDF.
-- `POST /api/v1/pdf/ocr` — `file` → searchable PDF. **Returns 501 in
-  the VM** (`OCR requires Tesseract, which is not installed in this VM...`).
+- `POST /api/v1/pdf/ocr` — `file` → searchable PDF (Tesseract 5.3.4,
+  langs `ind+eng`). Returns 501 only when Tesseract is not installed.
+- `POST /api/v1/pdf/watermark` — `file` + `text` (required, ≤200
+  chars) + `opacity` (0.1–1.0, default 0.3) + `position`
+  (`diagonal`/`footer`, default `diagonal`) → watermarked PDF.
+- `POST /api/v1/pdf/page-numbers` — `file` + `format` (`"N"` or
+  `"Page N of M"`, default `"Page N of M"`) → PDF with footer numbers.
+- `POST /api/v1/pdf/extract-pages` — `file` + `pages` (e.g. `"1,3"`,
+  `"2-4"`, 1-based, order preserved) → PDF with only those pages.
+- `POST /api/v1/pdf/delete-pages` — `file` + `pages` (same syntax;
+  cannot delete all pages) → PDF without those pages.
+- `POST /api/v1/pdf/extract-images` — `file` → ZIP of embedded images;
+  404 when the PDF has no images.
 
 ## Image tools
 

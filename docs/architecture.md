@@ -47,6 +47,8 @@ maps pairs to adapters:
 | PDF merge/split/rotate/compress | pypdf |
 | CSV ↔ XLSX | openpyxl / csv |
 | DOCX/XLSX/PPTX → PDF | headless LibreOffice (local VM) / Gotenberg (Docker) |
+| JPG/PNG → TXT, PDF → searchable PDF | Tesseract 5.3.4 via pytesseract (`ind+eng`) |
+| PDF watermark / page numbers / extract / delete pages / extract images | pypdf + reportlab |
 
 Unknown pairs return 400; pairs needing a service that is not
 installed (e.g. OCR without Tesseract) return **501** (see

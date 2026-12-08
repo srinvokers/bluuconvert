@@ -9,6 +9,8 @@ Real capabilities, verified in this VM:
   fonts and embedded images are NOT preserved; every such result carries
   a quality warning in the response.
 - Merge / split / rotate / compress: pypdf.
+- Watermark / page numbers / extract pages / delete pages / extract
+  images: pypdf + reportlab overlays.
 """
 
 from __future__ import annotations
@@ -314,3 +316,207 @@ def rotate_pdf(input_path: str | Path, output_path: str | Path, angle: int, page
     with open(output_path, "wb") as fh:
         writer.write(fh)
     return {"warning": None, "extra": {"pages_rotated": len(wanted), "angle": angle}}
+
+
+# ---- New PDF tools (Phase 3) ----------------------------------------------
+
+NO_IMAGES_MESSAGE = "no embedded images found in this PDF"
+
+
+def _parse_pages_ordered(pages: str, total: int) -> list[int]:
+    """Parse '1,3' / '2-4' (1-based) into 0-based indexes, preserving the
+    requested order (unlike parse_pages, which sorts and dedupes)."""
+    if not pages or not pages.strip():
+        raise ConversionError("pages must not be empty")
+    out: list[int] = []
+    for part in pages.split(","):
+        part = part.strip()
+        if not part:
+            raise ConversionError(f"invalid page selection: {pages!r}")
+        if "-" in part:
+            bits = part.split("-", 1)
+            try:
+                start, end = int(bits[0]), int(bits[1])
+            except ValueError:
+                raise ConversionError(f"invalid page range: {part!r}") from None
+            if start < 1 or end > total or start > end:
+                raise ConversionError(f"page range {part!r} out of bounds (1-{total})")
+            out.extend(range(start - 1, end))
+        else:
+            try:
+                n = int(part)
+            except ValueError:
+                raise ConversionError(f"invalid page number: {part!r}") from None
+            if n < 1 or n > total:
+                raise ConversionError(f"page {n} out of bounds (1-{total})")
+            out.append(n - 1)
+    return out
+
+
+def _stamp_overlay(width: float, height: float, draw) -> PdfReader:
+    """Build a one-page PDF (reportlab) of the given size; ``draw`` is
+    called with the canvas to paint the overlay. Returns a PdfReader."""
+    from reportlab.pdfgen import canvas as rl_canvas
+
+    buf = io.BytesIO()
+    c = rl_canvas.Canvas(buf, pagesize=(width, height))
+    draw(c, width, height)
+    c.showPage()
+    c.save()
+    buf.seek(0)
+    return PdfReader(buf)
+
+
+def watermark_pdf(
+    input_path: str | Path,
+    output_path: str | Path,
+    text: str,
+    opacity: float = 0.3,
+    position: str = "diagonal",
+) -> dict:
+    input_path, output_path = Path(input_path), Path(output_path)
+    if not text or not text.strip():
+        raise ConversionError("watermark text must not be empty")
+    if len(text) > 200:
+        raise ConversionError("watermark text must be at most 200 characters")
+    if not 0.1 <= opacity <= 1.0:
+        raise ConversionError("watermark opacity must be between 0.1 and 1.0")
+    if position not in ("diagonal", "footer"):
+        raise ConversionError("watermark position must be 'diagonal' or 'footer'")
+    reader = _reader(input_path)
+    writer = PdfWriter()
+    for page in reader.pages:
+        width = float(page.mediabox.width)
+        height = float(page.mediabox.height)
+
+        def _draw(c, w, h, _text=text, _opacity=opacity, _pos=position):
+            c.saveState()
+            c.setFillGray(0.5)
+            try:
+                c.setFillAlpha(_opacity)
+            except Exception:
+                pass
+            if _pos == "diagonal":
+                c.setFont("Helvetica-Bold", 48)
+                c.translate(w / 2, h / 2)
+                c.rotate(45)
+                c.drawCentredString(0, 0, _text)
+            else:
+                c.setFont("Helvetica-Bold", 14)
+                c.drawCentredString(w / 2, 36, _text)
+            c.restoreState()
+
+        overlay = _stamp_overlay(width, height, _draw)
+        # pypdf >= 7: merge only after the page is attached to the writer.
+        writer.add_page(page)
+        writer.pages[-1].merge_page(overlay.pages[0])
+    with open(output_path, "wb") as fh:
+        writer.write(fh)
+    return {
+        "warning": None,
+        "extra": {"pages": len(reader.pages), "text": text, "position": position},
+    }
+
+
+def stamp_page_numbers(
+    input_path: str | Path,
+    output_path: str | Path,
+    format: str = "Page N of M",
+) -> dict:
+    input_path, output_path = Path(input_path), Path(output_path)
+    if format not in ("N", "Page N of M"):
+        raise ConversionError("page number format must be 'N' or 'Page N of M'")
+    reader = _reader(input_path)
+    total = len(reader.pages)
+    writer = PdfWriter()
+    for i, page in enumerate(reader.pages):
+        width = float(page.mediabox.width)
+        height = float(page.mediabox.height)
+        label = str(i + 1) if format == "N" else f"Page {i + 1} of {total}"
+
+        def _draw(c, w, h, _label=label):
+            c.saveState()
+            c.setFillGray(0.3)
+            c.setFont("Helvetica", 10)
+            c.drawCentredString(w / 2, 24, _label)
+            c.restoreState()
+
+        overlay = _stamp_overlay(width, height, _draw)
+        # pypdf >= 7: merge only after the page is attached to the writer.
+        writer.add_page(page)
+        writer.pages[-1].merge_page(overlay.pages[0])
+    with open(output_path, "wb") as fh:
+        writer.write(fh)
+    return {"warning": None, "extra": {"pages": total, "format": format}}
+
+
+def extract_pages_pdf(input_path: str | Path, output_path: str | Path, pages: str) -> dict:
+    input_path, output_path = Path(input_path), Path(output_path)
+    reader = _reader(input_path)
+    total = len(reader.pages)
+    wanted = _parse_pages_ordered(pages, total)
+    writer = PdfWriter()
+    for idx in wanted:
+        writer.add_page(reader.pages[idx])
+    with open(output_path, "wb") as fh:
+        writer.write(fh)
+    return {"warning": None, "extra": {"pages": len(wanted), "total_pages": total}}
+
+
+def delete_pages(input_path: str | Path, output_path: str | Path, pages: str) -> dict:
+    input_path, output_path = Path(input_path), Path(output_path)
+    reader = _reader(input_path)
+    total = len(reader.pages)
+    doomed = set(_parse_pages_ordered(pages, total))
+    if len(doomed) >= total:
+        raise ConversionError(
+            "cannot delete all pages: at least one page must remain"
+        )
+    writer = PdfWriter()
+    for i, page in enumerate(reader.pages):
+        if i not in doomed:
+            writer.add_page(page)
+    with open(output_path, "wb") as fh:
+        writer.write(fh)
+    return {
+        "warning": None,
+        "extra": {"pages": total - len(doomed), "deleted": len(doomed)},
+    }
+
+
+def extract_images(input_path: str | Path, output_path: str | Path) -> dict:
+    input_path, output_path = Path(input_path), Path(output_path)
+    reader = _reader(input_path)
+    found: list[tuple[str, bytes]] = []
+    for pno, page in enumerate(reader.pages):
+        try:
+            images = page.images
+        except Exception:
+            images = []
+        for ino, img in enumerate(images):
+            try:
+                data = img.data
+            except Exception:
+                continue
+            if not data:
+                continue
+            name = getattr(img, "name", "") or f"image-{pno + 1}-{ino + 1}"
+            # Normalise to a safe, unique filename inside the ZIP.
+            safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in name)
+            if not safe:
+                safe = f"image-{pno + 1}-{ino + 1}"
+            found.append((f"page-{pno + 1}-{safe}", data))
+    if not found:
+        raise ConversionError(NO_IMAGES_MESSAGE)
+    seen: set[str] = set()
+    with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, data in found:
+            unique = name
+            n = 2
+            while unique in seen:
+                stem, _, ext = name.rpartition(".")
+                unique = f"{stem}-{n}.{ext}" if ext else f"{name}-{n}"
+                n += 1
+            seen.add(unique)
+            zf.writestr(unique, data)
+    return {"warning": None, "extra": {"images": len(found)}}

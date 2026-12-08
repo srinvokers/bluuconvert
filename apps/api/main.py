@@ -9,8 +9,8 @@ Notes:
   An in-memory queue fallback exists in workers/conversion-worker.
 - Office->PDF runs headless LibreOffice as a guarded subprocess (no
   shell, per-job profile, 120s timeout, PDF validation — see
-  services/conversion-router/adapters/office_adapter.py); OCR is still
-  a 501 in this deployment (Tesseract not installed).
+  services/conversion-router/adapters/office_adapter.py); OCR runs
+  Tesseract 5.3.4 via pytesseract (see ocr_adapter.py).
 - Uploaded files are stored under randomised uuid names; temp files
   older than 1h are purged on startup (workers/cleanup-worker).
 """

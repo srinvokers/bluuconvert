@@ -9,13 +9,21 @@
 
 ## Local VM (development)
 
-Docker, Postgres, Redis, Gotenberg, and Tesseract are **not
+Docker, Postgres, Redis, and Gotenberg are **not
 available** in this VM (verified 2026-12-08: `docker: command not
-found`, no `psql`/`redis-server`/`tesseract` binaries). The VM flow uses
-the Python venv and SQLite instead — this is fully supported, just
-without OCR. Office → PDF runs via the locally installed headless
+found`, no `psql`/`redis-server` binaries). Tesseract **is** installed
+(5.3.4, langs eng/ind, via apt on 2026-12-08 — see below), so OCR
+works in the VM. Office → PDF runs via the locally installed headless
 LibreOffice 24.2.7.2 (enabled by the user on 2026-12-08; see
 `docs/security.md` §4 for the subprocess safeguards).
+
+```bash
+# Reinstall Tesseract after a VM restart (apt installs do not persist;
+# only ~ survives). Needed for OCR; without it /api/v1/pdf/ocr returns 501.
+sudo apt-get update && sudo apt-get install -y \
+  tesseract-ocr tesseract-ocr-eng tesseract-ocr-ind
+tesseract --version   # expect 5.3.4, langs eng/ind
+```
 
 ```bash
 cd ~/workspace/openconvert

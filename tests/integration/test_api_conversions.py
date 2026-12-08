@@ -293,9 +293,16 @@ def test_pdf_split_single_page(client):
     assert dl.content[:4] == PDF_MAGIC
 
 
-def test_pdf_ocr_returns_501(client):
+def test_pdf_ocr_returns_searchable_pdf(client):
     r = _pdf_tool(client, "/api/v1/pdf/ocr")
-    assert r.status_code == 501, r.text
+    assert r.status_code in (200, 201), r.text
+    dl = _download(client, r)
+    assert dl.status_code == 200
+    assert dl.content[:4] == PDF_MAGIC
+    from pypdf import PdfReader
+
+    text = "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(dl.content)).pages)
+    assert "OpenConvert" in text
 
 
 # --- Image tools ---------------------------------------------------------

@@ -37,10 +37,12 @@ FORMATS = [
     {"source": "docx", "target": "pdf", "engine": "office", "status": "supported"},
     {"source": "xlsx", "target": "pdf", "engine": "office", "status": "supported"},
     {"source": "pptx", "target": "pdf", "engine": "office", "status": "supported"},
-    # OCR needs Tesseract, which is not installed in this VM.
-    {"source": "jpg", "target": "txt", "engine": "ocr", "status": "docker-required"},
-    {"source": "png", "target": "txt", "engine": "ocr", "status": "docker-required"},
-    {"source": "pdf", "target": "txt-ocr", "engine": "ocr", "status": "docker-required"},
+    # OCR via Tesseract 5.3.4 (installed in this VM 2026-12-08, langs
+    # eng+ind+osd) + pytesseract; in Docker/production the same pairs
+    # go through the OCR service.
+    {"source": "jpg", "target": "txt", "engine": "ocr", "status": "supported"},
+    {"source": "png", "target": "txt", "engine": "ocr", "status": "supported"},
+    {"source": "pdf", "target": "txt-ocr", "engine": "ocr", "status": "supported"},
 ]
 
 SUPPORTED = {(f["source"], f["target"]) for f in FORMATS if f["status"] == "supported"}

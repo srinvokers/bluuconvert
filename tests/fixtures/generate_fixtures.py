@@ -48,6 +48,33 @@ def main() -> None:
     c.showPage()
     c.save()
 
+    # multipage.pdf — 3 A4 pages labelled Page One / Two / Three
+    # (used by the PDF page tools: extract-pages, delete-pages, ...)
+    multi_path = os.path.join(HERE, "multipage.pdf")
+    c = canvas.Canvas(multi_path, pagesize=A4)
+    for label in ("Page One", "Page Two", "Page Three"):
+        c.setFont("Helvetica", 24)
+        c.drawString(72, 750, label)
+        c.showPage()
+    c.save()
+
+    # with_image.pdf — one A4 page with a real embedded image
+    # (a 100x100 red square drawn with Pillow) plus identifying text.
+    from io import BytesIO
+
+    from reportlab.lib.utils import ImageReader
+
+    img_buf = BytesIO()
+    Image.new("RGB", (100, 100), (255, 0, 0)).save(img_buf, "PNG")
+    img_buf.seek(0)
+    img_path = os.path.join(HERE, "with_image.pdf")
+    c = canvas.Canvas(img_path, pagesize=A4)
+    c.setFont("Helvetica", 24)
+    c.drawString(72, 750, "PDF with embedded image")
+    c.drawImage(ImageReader(img_buf), 72, 550, width=100, height=100)
+    c.showPage()
+    c.save()
+
     # sample.csv — header + 3 rows
     with open(os.path.join(HERE, "sample.csv"), "w", newline="") as f:
         w = csv.writer(f)

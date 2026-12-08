@@ -3,7 +3,7 @@
 Status legend:
 
 - **Verified** — exercised by a test in `tests/` that ran and passed in
-  this VM on 2026-12-08 (full suite: **67 passed, 0 failed**,
+  this VM on 2026-12-08 (full suite: **114 passed, 0 failed**,
   `.venv/bin/python -m pytest tests/ -q`).
 - **Supported — not test-verified** — present in the backend's format
   registry (`packages/conversion-types/registry.py`, 27 pairs total)
@@ -44,11 +44,13 @@ Image tools (`POST /api/v1/images/{convert,resize,compress}`) — all Verified.
 
 PDF tools — all Verified: merge, split, compress, rotate
 (`POST /api/v1/pdf/{merge,split,compress,rotate}`), plus
-`POST /api/v1/pdf/extract-text`.
+`POST /api/v1/pdf/extract-text`, watermark, page numbers, extract
+pages, delete pages, extract images
+(`POST /api/v1/pdf/{watermark,page-numbers,extract-pages,delete-pages,extract-images}`).
 
 | From | To | Engine | Status |
 | --- | --- | --- | --- |
-| PDF (or image) | searchable PDF (OCR) | Tesseract | Docker-required (501 verified; Tesseract not installed in this VM) |
+| PDF | searchable PDF (OCR) | Tesseract 5.3.4 | Verified |
 
 ## Spreadsheets (openpyxl)
 
@@ -76,8 +78,15 @@ instead (see `docker-compose.yml`).
 
 | From | To | Engine | Status |
 | --- | --- | --- | --- |
-| JPG / PNG | TXT | Tesseract | Docker-required (501) |
-| PDF | TXT (OCR) | Tesseract | Docker-required (501) |
+| JPG / PNG | TXT | Tesseract 5.3.4 (langs `ind+eng`) | Verified |
+| PDF | TXT (OCR) | Tesseract 5.3.4 | Verified |
+
+Note: Tesseract 5.3.4 was installed via apt on 2026-12-08
+(`tesseract-ocr tesseract-ocr-eng tesseract-ocr-ind`). Apt installs
+do **not** persist across VM restarts (only `~` persists) — after a
+restart, reinstall with the same command (see `docs/deployment.md`)
+or OCR returns 501 again. In Docker/production, Tesseract runs in
+the OCR service container instead.
 
 ## Rejected
 

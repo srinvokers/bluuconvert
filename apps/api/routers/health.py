@@ -16,6 +16,18 @@ router = APIRouter()
 VERSION = "0.1.0"
 
 
+def _ocr_status() -> str:
+    if not shutil.which("tesseract"):
+        return "unavailable (tesseract not installed)"
+    try:
+        from conversion_router.adapters.ocr_adapter import tesseract_version
+
+        version = tesseract_version()
+    except Exception:
+        version = None
+    return f"available (tesseract {version})" if version else "available (tesseract)"
+
+
 def engine_status() -> dict:
     try:
         import pypdfium2  # noqa: F401
@@ -28,11 +40,7 @@ def engine_status() -> dict:
         "pdf_tables": "available (pdfplumber)",
         "image": f"available (Pillow {PIL.__version__})",
         "spreadsheet": f"available (openpyxl {openpyxl.__version__})",
-        "ocr": (
-            "available (tesseract)"
-            if shutil.which("tesseract")
-            else "unavailable (tesseract not installed)"
-        ),
+        "ocr": _ocr_status(),
         "office_pdf": (
             "available (LibreOffice)"
             if shutil.which("libreoffice") or shutil.which("soffice")

@@ -63,6 +63,15 @@ by the user on 2026-12-08, is headless LibreOffice for Office → PDF
 In Docker/production, Office → PDF goes through Gotenberg instead and
 this local subprocess path is not used.
 
+OCR is a second guarded subprocess path: `pytesseract` invokes the
+`tesseract` binary with a fixed argument list (`shell=False`, fixed
+`ind+eng` language flag, server-generated temp file paths only);
+blank input yields an error, never invented text. Known limitation:
+the OCR call itself has no timeout (only the version check does), so
+very large scanned PDFs are slow (~1–2 s/page, synchronous jobs).
+Tesseract itself is an apt install in this VM and does not persist
+across restarts (see `docs/deployment.md`).
+
 ### 5. Temporary-file cleanup
 
 - Uploads live in `storage/uploads/`, outputs in `storage/outputs/`.
