@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenConvert — Convert files fast, free, and private</title>
+<meta name="description" content="Open-source file converter: images, documents and spreadsheets.">
+<link rel="stylesheet" href="styles.css">
+<script>
+(function(){try{var t=localStorage.getItem('oc-theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}})();
+</script>
+</head>
+<body>
+<header class="site-header">
+  <nav class="nav" aria-label="Main">
+    <a href="#" class="brand">OpenConvert</a>
+    <div class="nav-links">
+      <a href="#convert" data-i18n="navConvert">Konversi</a>
+      <a href="#history" data-i18n="navDashboard">Riwayat</a>
+      <a href="#features" data-i18n="navFeatures">Fitur</a>
+      <a href="#privacy" data-i18n="navPrivacy">Privasi</a>
+    </div>
+    <div class="nav-controls">
+      <label><span class="sr-only" data-i18n="language">Bahasa</span>
+        <select id="lang-select" aria-label="Language"><option value="id">ID</option><option value="en">EN</option></select>
+      </label>
+      <button type="button" id="theme-toggle" aria-label="Toggle theme" aria-pressed="false">🌙</button>
+    </div>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <h1 data-i18n="heroTitle">Konversi file cepat, gratis, dan privat</h1>
+    <p data-i18n="heroSub">Gambar, dokumen, dan spreadsheet — dikonversi lewat API OpenConvert. Tanpa daftar, tanpa watermark.</p>
+    <p id="api-status" role="status" class="api-status" hidden></p>
+  </section>
+
+  <section id="convert" class="card" aria-label="Convert">
+    <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Drop file here">
+      <p class="drop-title" data-i18n="dropTitle">Seret &amp; letakkan file Anda di sini</p>
+      <p class="muted" data-i18n="dropSub">atau klik untuk memilih — JPG, PNG, WEBP, PDF, CSV, XLSX, TXT</p>
+      <span class="btn btn-primary" data-i18n="browse">Pilih file</span>
+      <input type="file" id="file-input" class="hidden" aria-label="Browse files">
+    </div>
+
+    <div id="workspace" hidden>
+      <div class="file-preview" aria-label="Selected file">
+        <div><p id="file-name" class="file-name"></p><p id="file-meta" class="muted"></p></div>
+        <button type="button" id="remove-file" aria-label="Remove file">✕</button>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label for="source-format" data-i18n="sourceFormat">Format sumber</label>
+          <input id="source-format" readonly aria-readonly>
+        </div>
+        <div>
+          <label for="target-format" data-i18n="targetFormat">Format output</label>
+          <select id="target-format"><option value="" data-i18n="chooseTarget">Pilih format output</option></select>
+        </div>
+      </div>
+      <div id="image-settings" class="grid-3" hidden>
+        <div>
+          <label for="quality"><span data-i18n="quality">Kualitas</span> (<span id="quality-val">90</span>%)</label>
+          <input id="quality" type="range" min="10" max="100" value="90">
+        </div>
+        <div><label for="width" data-i18n="width">Lebar (px)</label><input id="width" type="number" min="1" placeholder="auto"></div>
+        <div><label for="height" data-i18n="height">Tinggi (px)</label><input id="height" type="number" min="1" placeholder="auto"></div>
+      </div>
+      <button type="button" id="convert-btn" class="btn btn-primary" disabled data-i18n="convert">Konversi</button>
+      <div id="progress-wrap" hidden>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Status"><div id="progress-bar"></div></div>
+        <p id="progress-text" class="muted"></p>
+      </div>
+      <p id="error" role="alert" class="error" hidden></p>
+      <div id="result" class="result" hidden></div>
+    </div>
+  </section>
+
+  <section class="section" aria-label="Popular conversions">
+    <h2 data-i18n="popular">Konversi populer</h2>
+    <label for="conv-search" class="sr-only" data-i18n="searchPlaceholder">Cari konversi, mis. JPG ke PNG…</label>
+    <input id="conv-search" type="search" data-i18n-ph="searchPlaceholder" placeholder="Cari konversi, mis. JPG ke PNG…">
+    <div id="popular-list" class="chips"></div>
+    <h3 data-i18n="categories">Kategori format</h3>
+    <div class="grid-3 cards">
+      <div class="mini-card"><p><strong data-i18n="catImages">Gambar</strong></p><p class="muted">JPG · PNG · WEBP · GIF · BMP · TIFF</p></div>
+      <div class="mini-card"><p><strong data-i18n="catDocuments">Dokumen</strong></p><p class="muted">PDF · TXT</p></div>
+      <div class="mini-card"><p><strong data-i18n="catSpreadsheets">Spreadsheet</strong></p><p class="muted">CSV · XLSX</p></div>
+    </div>
+  </section>
+
+  <section id="features" class="section" aria-label="Why OpenConvert">
+    <h2 data-i18n="featuresTitle">Mengapa OpenConvert</h2>
+    <div class="grid-3 cards">
+      <div class="mini-card"><h3 data-i18n="f1t">Cepat</h3><p class="muted" data-i18n="f1d">Konversi langsung lewat API yang fokus — tanpa antre, tanpa akun.</p></div>
+      <div class="mini-card"><h3 data-i18n="f2t">Privat</h3><p class="muted" data-i18n="f2d">File hanya dipakai untuk konversi yang Anda minta. Tidak disimpan lebih lama dari yang diperlukan.</p></div>
+      <div class="mini-card"><h3 data-i18n="f3t">Gratis &amp; terbuka</h3><p class="muted" data-i18n="f3d">Konverter open-source. Tanpa watermark, tanpa batas ukuran berbayar di build ini.</p></div>
+    </div>
+  </section>
+
+  <section id="history" class="section" aria-label="Recent conversions">
+    <div class="section-head"><h2 data-i18n="history">Konversi terakhir</h2>
+      <button type="button" id="clear-history" class="link-danger" data-i18n="clearHistory">Hapus riwayat</button></div>
+    <p id="history-empty" class="muted" data-i18n="historyEmpty">Belum ada konversi — pekerjaan terakhir Anda akan muncul di sini.</p>
+    <div id="history-list" class="grid-2"></div>
+  </section>
+
+  <section id="privacy" class="section privacy" aria-label="Privacy">
+    <h2 data-i18n="privacyTitle">Privasi</h2>
+    <p class="muted" data-i18n="privacyBody">Unggahan hanya dikirim ke API konversi untuk melakukan konversi yang Anda minta. Riwayat konversi hanya tersimpan di browser Anda (localStorage) — hapus kapan saja.</p>
+  </section>
+</main>
+
+<footer data-i18n="footer">OpenConvert — konversi file open-source.</footer>
+<script src="app.js"></script>
+</body>
+</html>

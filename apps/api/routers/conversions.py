@@ -1,0 +1,120 @@
+"""Conversion jobs: create (synchronous), get, retry, delete."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Form, HTTPException, UploadFile
+
+from conversion_router.router import route
+from conversion_types.types import ConversionError, ConversionNotSupported, ConversionOptions
+from packages.shared.storage import new_file_id, outputs_dir
+from packages.validators.files import UploadValidationError
+
+from ..services import db
+from ..services.uploads import job_view, output_download_url, record_output, store_upload
+
+router = APIRouter()
+
+
+def _utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _options(quality=None, width=None, height=None, pages=None) -> ConversionOptions:
+    return ConversionOptions(
+        quality=quality, width=width, height=height, pages=pages
+    )
+
+
+def _run(job_id: str, stored: dict, target_format: str, options: ConversionOptions) -> dict:
+    """Run the conversion, persist the outcome, return the job view."""
+    db.update_job(job_id, status="processing")
+    try:
+        result = route(
+            stored["source_format"], target_format, stored["storage_path"],
+            outputs_dir(), stored["original_filename"], options,
+        )
+    except ConversionNotSupported as exc:
+        db.update_job(job_id, status="failed", error_message=str(exc), completed_at=_utcnow())
+        raise HTTPException(status_code=501, detail=str(exc)) from exc
+    except ConversionError as exc:
+        db.update_job(job_id, status="failed", error_message=str(exc), completed_at=_utcnow())
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - surface as failed job
+        db.update_job(job_id, status="failed", error_message=str(exc), completed_at=_utcnow())
+        raise HTTPException(status_code=500, detail=f"conversion failed: {exc}") from exc
+    out_path = Path(result.output_path)
+    record_output(out_path.stem, job_id, out_path, result.output_filename, result.mime_type)
+    db.update_job(job_id, status="completed", engine=result.engine, completed_at=_utcnow())
+    view = job_view(db.get_job(job_id))
+    view["warning"] = result.warning
+    view["extra"] = result.extra
+    return view
+
+
+@router.post("/conversions")
+async def create_conversion(
+    file: UploadFile,
+    target_format: str = Form(...),
+    quality: int | None = Form(None),
+    width: int | None = Form(None),
+    height: int | None = Form(None),
+    pages: str | None = Form(None),
+):
+    target_format = target_format.lower().strip()
+    if target_format == "jpeg":
+        target_format = "jpg"
+    try:
+        stored = await store_upload(file)
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    job_id = new_file_id()
+    db.create_job(job_id, stored["original_filename"], stored["source_format"],
+                  target_format, stored["size_bytes"])
+    db.set_file_job(stored["file_id"], job_id)
+    return _run(job_id, stored, target_format, _options(quality, width, height, pages))
+
+
+@router.get("/conversions/{job_id}")
+def get_conversion(job_id: str):
+    job = db.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return job_view(job)
+
+
+@router.post("/conversions/{job_id}/retry")
+def retry_conversion(job_id: str):
+    job = db.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    stored = db.get_input_file_for_job(job_id)
+    if stored is None or not Path(stored["input_storage_path"]).is_file():
+        raise HTTPException(status_code=410, detail="original upload expired or removed")
+    stored_view = {
+        "source_format": job["source_format"],
+        "storage_path": stored["input_storage_path"],
+        "original_filename": job["original_filename"],
+    }
+    return _run(job_id, stored_view, job["target_format"], ConversionOptions())
+
+
+@router.delete("/conversions/{job_id}")
+def delete_conversion(job_id: str):
+    job = db.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    for row in (db.get_input_file_for_job(job_id), db.get_output_file_for_job(job_id)):
+        if row:
+            for key in ("input_storage_path", "output_storage_path"):
+                p = row.get(key)
+                if p:
+                    try:
+                        Path(p).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+    db.delete_files_for_job(job_id)
+    db.delete_job(job_id)
+    return {"deleted": True, "job_id": job_id}

@@ -1,0 +1,94 @@
+# OpenConvert — Deployment
+
+## Environments
+
+| Environment | How to run | DB / queue / Office → PDF |
+| --- | --- | --- |
+| Local VM (this machine) | venv + uvicorn (below) | SQLite, synchronous jobs, **no** Office → PDF |
+| Production (Docker host) | `docker compose up` | Postgres 16, Redis 7, Gotenberg 8 |
+
+## Local VM (development)
+
+Docker, Postgres, Redis, Gotenberg, and Tesseract are **not
+available** in this VM (verified 2026-12-08: `docker: command not
+found`, no `psql`/`redis-server`/`tesseract` binaries). The VM flow uses
+the Python venv and SQLite instead — this is fully supported, just
+without Office → PDF and OCR. (The LibreOffice binary is present at
+`/usr/bin/libreoffice`, but the backend deliberately never invokes it:
+subprocess conversion of uploads is disabled by policy.)
+
+```bash
+cd ~/workspace/openconvert
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r apps/api/requirements.txt
+pip install pytest            # for tests only
+cp .env.example .env          # optional; defaults work for local dev
+uvicorn apps.api.main:app --reload --port 8000
+# API: http://localhost:8000  (static fallback frontend at /)
+# Docs: http://localhost:8000/docs
+```
+
+Next.js dev frontend (needs Node):
+
+```bash
+cd apps/web
+npm install
+npm run dev                   # http://localhost:3000
+```
+
+Run tests:
+
+```bash
+python tests/fixtures/generate_fixtures.py
+pytest -v
+```
+
+## Production (Docker host)
+
+> Note: `docker-compose.yml` was written but **never run in this VM**
+> (no Docker here). It is intended for a Docker host, where the
+> commands below apply.
+
+On any machine with Docker Compose v2:
+
+```bash
+cp .env.example .env
+# Edit .env: set SECRET_KEY (openssl rand -hex 32) and POSTGRES_PASSWORD
+docker compose up --build -d
+docker compose ps            # all services healthy
+docker compose logs -f api
+# API: http://localhost:8000, Web: http://localhost:3000
+```
+
+The compose file defines healthchecks for postgres, redis, gotenberg,
+and the api; `api` and `web` only start once their dependencies are
+healthy. Data lives in named volumes (`postgres_data`, `redis_data`,
+`storage_data`) so `docker compose down` does not delete it; use
+`docker compose down -v` only if you intend to wipe data.
+
+## Backups
+
+- **Postgres:** `docker compose exec postgres pg_dump -U openconvert openconvert > backup.sql`
+  (restore with `psql`). Schedule nightly dumps and keep them off-host.
+- **Storage volume:** back up `storage_data` (uploads/outputs) alongside
+  the DB dump; job records reference files by id, so the two must be
+  consistent. Retention (`RETENTION_HOURS=1`) means most files are
+  short-lived — back up the DB, not the transient file store, unless
+  you raise retention.
+- **VM dev:** `jobs.db` is a single SQLite file — copy it; `storage/`
+  is transient.
+
+## Monitoring
+
+- Health endpoint: `GET /api/v1/health` — point your uptime check
+  here (compose already healthchecks it every 10s).
+- Logs: `docker compose logs -f api web` in production;
+  uvicorn stdout in the VM.
+- Metrics/alerting are not wired up in this phase. At minimum, alert
+  on: health endpoint down, disk usage on the storage volume
+  (uploads are capped by `MAX_FILE_MB` but retention cleanup must be
+  running), and Gotenberg health in production.
+- To scale: run more `api` replicas behind a load balancer (stateless
+  except for the shared storage volume — use shared/object storage
+  before scaling past one host).

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenConvert — fallback uploader</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; }
+  form { display: grid; gap: .75rem; }
+  pre { background: #f4f4f4; padding: 1rem; overflow: auto; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>OpenConvert</h1>
+<p>Minimal fallback uploader (the real frontend lives in <code>apps/web</code>).
+API docs: <a href="/docs">/docs</a> &middot; Health: <a href="/api/v1/health">/api/v1/health</a></p>
+<form id="f">
+  <label>File <input type="file" name="file" required></label>
+  <label>Target format
+    <select name="target_format">
+      <option>png</option><option>jpg</option><option>webp</option><option>pdf</option>
+      <option>txt</option><option>docx</option><option>xlsx</option><option>csv</option>
+    </select>
+  </label>
+  <button type="submit">Convert</button>
+</form>
+<pre id="out">Result will appear here.</pre>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const out = document.getElementById('out');
+  out.textContent = 'Uploading…';
+  const res = await fetch('/api/v1/conversions', { method: 'POST', body: new FormData(e.target) });
+  const data = await res.json();
+  out.textContent = JSON.stringify(data, null, 2);
+  if (data.download_url) {
+    const a = document.createElement('a');
+    a.href = data.download_url; a.textContent = 'Download: ' + (data.output_filename || '');
+    out.appendChild(document.createElement('br')); out.appendChild(a);
+  }
+});
+</script>
+</body>
+</html>

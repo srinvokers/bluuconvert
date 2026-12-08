@@ -1,0 +1,150 @@
+"""SQLite job metadata store.
+
+Tables (no document contents in the DB, only paths + metadata):
+- conversion_jobs(id, user_id nullable, original_filename, source_format,
+  target_format, file_size, status, engine, error_message, created_at,
+  completed_at, expires_at)
+- conversion_files(id, job_id, input_storage_path, output_storage_path,
+  output_filename, mime_type, file_size, created_at)
+
+DB file: apps/api/jobs.db (gitignored).
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+DB_PATH = Path(__file__).resolve().parent.parent / "jobs.db"
+
+
+def _utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with _connect() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS conversion_jobs (
+                id TEXT PRIMARY KEY,
+                user_id TEXT,
+                original_filename TEXT NOT NULL,
+                source_format TEXT NOT NULL,
+                target_format TEXT NOT NULL,
+                file_size INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                engine TEXT,
+                error_message TEXT,
+                created_at TEXT NOT NULL,
+                completed_at TEXT,
+                expires_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS conversion_files (
+                id TEXT PRIMARY KEY,
+                job_id TEXT,
+                input_storage_path TEXT,
+                output_storage_path TEXT,
+                output_filename TEXT,
+                mime_type TEXT,
+                file_size INTEGER,
+                created_at TEXT NOT NULL
+            );
+            """
+        )
+
+
+def create_job(job_id: str, original_filename: str, source_format: str,
+               target_format: str, file_size: int, user_id: str | None = None) -> dict:
+    now = _utcnow()
+    expires = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO conversion_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (job_id, user_id, original_filename, source_format, target_format,
+             file_size, "pending", None, None, now, None, expires),
+        )
+    return get_job(job_id)
+
+
+def update_job(job_id: str, **fields) -> dict | None:
+    allowed = {"status", "engine", "error_message", "completed_at"}
+    sets = {k: v for k, v in fields.items() if k in allowed}
+    if not sets:
+        return get_job(job_id)
+    sql = "UPDATE conversion_jobs SET " + ", ".join(f"{k}=?" for k in sets) + " WHERE id=?"
+    with _connect() as conn:
+        conn.execute(sql, (*sets.values(), job_id))
+    return get_job(job_id)
+
+
+def get_job(job_id: str) -> dict | None:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM conversion_jobs WHERE id=?", (job_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def delete_job(job_id: str) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM conversion_jobs WHERE id=?", (job_id,))
+
+
+def create_file(file_id: str, job_id: str | None, input_storage_path: str | None,
+                output_storage_path: str | None, output_filename: str | None,
+                mime_type: str | None, file_size: int | None) -> dict:
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO conversion_files VALUES (?,?,?,?,?,?,?,?)",
+            (file_id, job_id, input_storage_path, output_storage_path,
+             output_filename, mime_type, file_size, _utcnow()),
+        )
+    return get_file(file_id)
+
+
+def get_file(file_id: str) -> dict | None:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM conversion_files WHERE id=?", (file_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def get_input_file_for_job(job_id: str) -> dict | None:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM conversion_files WHERE job_id=? AND input_storage_path IS NOT NULL"
+            " ORDER BY created_at LIMIT 1",
+            (job_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_output_file_for_job(job_id: str) -> dict | None:
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM conversion_files WHERE job_id=? AND output_storage_path IS NOT NULL"
+            " ORDER BY created_at DESC LIMIT 1",
+            (job_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def set_file_job(file_id: str, job_id: str) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE conversion_files SET job_id=? WHERE id=?", (job_id, file_id))
+
+
+def delete_file(file_id: str) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM conversion_files WHERE id=?", (file_id,))
+
+
+def delete_files_for_job(job_id: str) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM conversion_files WHERE job_id=?", (job_id,))
