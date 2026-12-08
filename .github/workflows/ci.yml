@@ -17,6 +17,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install system dependencies
+        # OCR tests need the Tesseract binary and Office -> PDF tests
+        # need headless LibreOffice; neither is installed by pip.
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr libreoffice
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
