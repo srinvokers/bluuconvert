@@ -7,6 +7,7 @@ image and a corrupt image.
 from __future__ import annotations
 
 import io
+import re
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
@@ -72,7 +73,8 @@ def test_health_reports_tesseract_version(client):
     assert r.status_code == 200
     ocr = r.json()["engines"]["ocr"]
     assert "available" in ocr.lower()
-    assert "5.3.4" in ocr
+    # Any real version (5.3.4, 5.5.0, ...) — assert the shape, not the value.
+    assert re.search(r"\d+\.\d+(\.\d+)?", ocr), ocr
 
 
 def test_capabilities_lists_ocr_pairs_supported(client):
