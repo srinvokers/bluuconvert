@@ -5,6 +5,8 @@ renamed executable cannot pass as a PDF/image. Never trust the extension
 or the client-supplied MIME type alone.
 """
 
+import os
+
 # format -> (magic prefix, offset check)
 _SIGNATURES = {
     "pdf": [b"%PDF"],
@@ -45,7 +47,21 @@ MIME_TYPES = {
     "txt": "text/plain",
 }
 
-MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
+# Max upload size, from MAX_FILE_MB (default 25 MB, clamped to 1..100).
+# Read once at import; invalid, empty or missing values fall back to 25.
+def _max_upload_bytes() -> int:
+    raw = os.environ.get("MAX_FILE_MB")
+    if raw is None or not str(raw).strip():
+        return 25 * 1024 * 1024
+    try:
+        mb = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return 25 * 1024 * 1024
+    mb = max(1.0, min(100.0, mb))
+    return int(mb * 1024 * 1024)
+
+
+MAX_UPLOAD_BYTES = _max_upload_bytes()
 
 
 def _is_webp(data: bytes) -> bool:
