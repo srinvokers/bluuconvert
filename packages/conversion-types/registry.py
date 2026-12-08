@@ -31,13 +31,12 @@ FORMATS = [
     {"source": "xlsx", "target": "csv", "engine": "spreadsheet", "status": "supported"},
     # Plain text out of Office docs — supported
     {"source": "docx", "target": "txt", "engine": "office", "status": "supported"},
-    # Office -> PDF needs a headless office suite. LibreOffice is present
-    # on this VM but invoking it means running a subprocess on user files,
-    # which the security policy for this phase forbids; Docker/Gotenberg
-    # are not available. So these stay docker-required for now.
-    {"source": "docx", "target": "pdf", "engine": "office", "status": "docker-required"},
-    {"source": "xlsx", "target": "pdf", "engine": "office", "status": "docker-required"},
-    {"source": "pptx", "target": "pdf", "engine": "office", "status": "docker-required"},
+    # Office -> PDF via headless LibreOffice, enabled by the user on
+    # 2026-12-08. LibreOffice 24.2.7.2 is installed in this VM (verified);
+    # in Docker/production the same pairs go through Gotenberg.
+    {"source": "docx", "target": "pdf", "engine": "office", "status": "supported"},
+    {"source": "xlsx", "target": "pdf", "engine": "office", "status": "supported"},
+    {"source": "pptx", "target": "pdf", "engine": "office", "status": "supported"},
     # OCR needs Tesseract, which is not installed in this VM.
     {"source": "jpg", "target": "txt", "engine": "ocr", "status": "docker-required"},
     {"source": "png", "target": "txt", "engine": "ocr", "status": "docker-required"},

@@ -34,8 +34,9 @@ def engine_status() -> dict:
             else "unavailable (tesseract not installed)"
         ),
         "office_pdf": (
-            "unavailable (requires LibreOffice/Gotenberg via Docker; "
-            "subprocess conversion of uploads is disabled by policy)"
+            "available (LibreOffice)"
+            if shutil.which("libreoffice") or shutil.which("soffice")
+            else "unavailable (LibreOffice not installed; Gotenberg via Docker is the production path)"
         ),
     }
 

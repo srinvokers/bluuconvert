@@ -14,7 +14,7 @@ from packages.shared.loader import ensure_services_loaded
 ensure_services_loaded()
 
 from conversion_router.router import route  # noqa: E402
-from conversion_types.types import ConversionError, ConversionNotSupported  # noqa: E402
+from conversion_types.types import ConversionError  # noqa: E402
 
 FIXTURE_FOR = {
     "jpg": "sample.jpg",
@@ -23,9 +23,7 @@ FIXTURE_FOR = {
     "csv": "sample.csv",
     "xlsx": "sample.xlsx",
     "docx": "sample.docx",
-    # pptx has no fixture: the router raises before ever reading the
-    # input for docker-required pairs, so sample.docx stands in.
-    "pptx": "sample.docx",
+    "pptx": "sample.pptx",
     "webp": "sample.webp",
 }
 
@@ -53,10 +51,17 @@ def test_router_converts_supported_pair(src, dst, tmp_path):
 
 
 @pytest.mark.parametrize("src,dst", [("docx", "pdf"), ("xlsx", "pdf"), ("pptx", "pdf")])
-def test_router_marks_office_to_pdf_as_docker_required(src, dst, tmp_path):
-    with pytest.raises(ConversionNotSupported) as excinfo:
-        route(src, dst, fixture_path(FIXTURE_FOR[src]), tmp_path, FIXTURE_FOR[src], None)
-    assert "LibreOffice/Gotenberg via Docker" in str(excinfo.value)
+def test_router_converts_office_to_pdf_with_libreoffice(src, dst, tmp_path):
+    result = route(
+        src, dst, fixture_path(FIXTURE_FOR[src]), tmp_path, FIXTURE_FOR[src], None
+    )
+    assert os.path.isfile(result.output_path)
+    assert os.path.getsize(result.output_path) > 0
+    with open(result.output_path, "rb") as f:
+        assert f.read(5) == b"%PDF-"
+    from pypdf import PdfReader
+
+    assert len(PdfReader(result.output_path).pages) >= 1
 
 
 @pytest.mark.parametrize("src,dst", [("mp3", "wav"), ("exe", "png"), ("jpg", "mp4")])

@@ -7,8 +7,10 @@ Notes:
 - No Redis/Postgres/Docker in this VM: job metadata lives in SQLite
   (apps/api/jobs.db) and jobs are processed synchronously in-process.
   An in-memory queue fallback exists in workers/conversion-worker.
-- No subprocess is ever run on uploaded files; Office->PDF and OCR are
-  501s in this deployment (see services/conversion-router/adapters).
+- Office->PDF runs headless LibreOffice as a guarded subprocess (no
+  shell, per-job profile, 120s timeout, PDF validation — see
+  services/conversion-router/adapters/office_adapter.py); OCR is still
+  a 501 in this deployment (Tesseract not installed).
 - Uploaded files are stored under randomised uuid names; temp files
   older than 1h are purged on startup (workers/cleanup-worker).
 """

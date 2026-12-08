@@ -4,7 +4,7 @@
 
 | Environment | How to run | DB / queue / Office → PDF |
 | --- | --- | --- |
-| Local VM (this machine) | venv + uvicorn (below) | SQLite, synchronous jobs, **no** Office → PDF |
+| Local VM (this machine) | venv + uvicorn (below) | SQLite, synchronous jobs, Office → PDF via local LibreOffice |
 | Production (Docker host) | `docker compose up` | Postgres 16, Redis 7, Gotenberg 8 |
 
 ## Local VM (development)
@@ -13,9 +13,9 @@ Docker, Postgres, Redis, Gotenberg, and Tesseract are **not
 available** in this VM (verified 2026-12-08: `docker: command not
 found`, no `psql`/`redis-server`/`tesseract` binaries). The VM flow uses
 the Python venv and SQLite instead — this is fully supported, just
-without Office → PDF and OCR. (The LibreOffice binary is present at
-`/usr/bin/libreoffice`, but the backend deliberately never invokes it:
-subprocess conversion of uploads is disabled by policy.)
+without OCR. Office → PDF runs via the locally installed headless
+LibreOffice 24.2.7.2 (enabled by the user on 2026-12-08; see
+`docs/security.md` §4 for the subprocess safeguards).
 
 ```bash
 cd ~/workspace/openconvert

@@ -55,9 +55,8 @@ def route(
                 "Install tesseract-ocr (or run the OCR service via Docker) to enable it."
             )
         raise ConversionNotSupported(
-            "Office to PDF conversion requires LibreOffice/Gotenberg via Docker, "
-            "which is not available in this deployment. Subprocess conversion "
-            "of uploaded files is disabled by policy in this phase."
+            f"{source_format} -> {target_format} is not available in this "
+            "deployment. Run the corresponding service via Docker to enable it."
         )
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)

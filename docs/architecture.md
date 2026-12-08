@@ -16,7 +16,8 @@ apps/web (Next.js 14) ──► apps/api (FastAPI) ──► converters
       │ static fallback        │ jobs.db (SQLite)    ├─ Pillow (images)
       │ served at /            │ storage/uploads     ├─ pypdf / pdfplumber (PDF)
       └────────────────────────┘ storage/outputs    ├─ openpyxl (spreadsheets)
-                                                      └─ Gotenberg (Office → PDF, Docker only)
+                                                      └─ headless LibreOffice (Office → PDF, local VM;
+                                                          Gotenberg in Docker/production)
 ```
 
 ### API (`apps/api`)
@@ -45,11 +46,11 @@ maps pairs to adapters:
 | PDF → TXT | pdfplumber / pypdf |
 | PDF merge/split/rotate/compress | pypdf |
 | CSV ↔ XLSX | openpyxl / csv |
-| DOCX/XLSX/PPTX → PDF | Gotenberg (LibreOffice) — **Docker only** |
+| DOCX/XLSX/PPTX → PDF | headless LibreOffice (local VM) / Gotenberg (Docker) |
 
-Unknown pairs return 400; Docker-only pairs return **501** with the
-message `requires LibreOffice/Gotenberg via Docker — not available in
-this VM` (see `docs/supported-formats.md`).
+Unknown pairs return 400; pairs needing a service that is not
+installed (e.g. OCR without Tesseract) return **501** (see
+`docs/supported-formats.md`).
 
 ## Storage: SQLite in the VM vs Postgres in compose
 

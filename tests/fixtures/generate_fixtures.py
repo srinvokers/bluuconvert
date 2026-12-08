@@ -66,7 +66,7 @@ def main() -> None:
     ws.append(["gamma", 3])
     wb.save(os.path.join(HERE, "sample.xlsx"))
 
-    # sample.docx — optional: needs python-docx (used by the DOCX->PDF 501 test)
+    # sample.docx — optional: needs python-docx (used by the DOCX->PDF test)
     try:
         from docx import Document
 
@@ -76,6 +76,18 @@ def main() -> None:
         doc.save(os.path.join(HERE, "sample.docx"))
     except ImportError:
         print("python-docx not installed; skipping sample.docx")
+
+    # sample.pptx — needs python-pptx (used by the PPTX->PDF test)
+    try:
+        from pptx import Presentation
+
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[0])
+        slide.shapes.title.text = "Hello OpenConvert"
+        slide.placeholders[1].text = "This is a test PPTX presentation."
+        prs.save(os.path.join(HERE, "sample.pptx"))
+    except ImportError:
+        print("python-pptx not installed; skipping sample.pptx")
 
     # corrupt.bin — 256 random bytes (not a valid image/PDF/spreadsheet)
     random.seed(42)

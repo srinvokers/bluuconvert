@@ -42,14 +42,26 @@ filename is stored only as metadata. This prevents path traversal
 (`../`), overwrite collisions, and information leakage through
 predictable URLs.
 
-### 4. No shell execution on uploads
+### 4. No shell execution on uploads, except the guarded LibreOffice path
 
 Conversion is done only through in-process libraries (Pillow, pypdf,
 openpyxl) or the Gotenberg HTTP API. Uploaded files are **never**
-passed to a shell, never executed, and never used as a command-line
-argument to an external binary. LibreOffice is only ever invoked
-inside the Gotenberg container, on files Gotenberg itself received
-over HTTP.
+executed and never used as a shell command. The one exception, enabled
+by the user on 2026-12-08, is headless LibreOffice for Office → PDF
+(`services/conversion-router/adapters/office_adapter.py`):
+
+- `subprocess.run` with a fixed argument list, `shell=False`; the
+  user-supplied filename never reaches the command line (the file is
+  copied to a fresh temp dir under a uuid name first).
+- A private LibreOffice user profile per conversion, so parallel jobs
+  cannot share a profile lock.
+- Hard timeout (default 120s, env `OPENCONVERT_OFFICE_TIMEOUT`).
+- Output is validated as a real PDF (`%PDF-` magic, ≥1 page via pypdf)
+  before it is accepted; failures return an error, never a fake PDF.
+- Headless `--convert-to pdf` does not execute document macros.
+
+In Docker/production, Office → PDF goes through Gotenberg instead and
+this local subprocess path is not used.
 
 ### 5. Temporary-file cleanup
 

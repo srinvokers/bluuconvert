@@ -3,7 +3,7 @@
 Status legend:
 
 - **Verified** — exercised by a test in `tests/` that ran and passed in
-  this VM on 2026-12-08 (full suite: **65 passed, 0 failed**,
+  this VM on 2026-12-08 (full suite: **67 passed, 0 failed**,
   `.venv/bin/python -m pytest tests/ -q`).
 - **Supported — not test-verified** — present in the backend's format
   registry (`packages/conversion-types/registry.py`, 27 pairs total)
@@ -57,20 +57,20 @@ PDF tools — all Verified: merge, split, compress, rotate
 | CSV | XLSX | openpyxl | Verified |
 | XLSX | CSV | openpyxl | Verified |
 
-## Office documents (Gotenberg / LibreOffice)
+## Office documents (LibreOffice)
 
 | From | To | Engine | Status |
 | --- | --- | --- | --- |
 | DOCX | TXT | office adapter | Supported — not test-verified |
-| DOCX | PDF | Gotenberg | Docker-required (501 verified) |
-| XLSX | PDF | Gotenberg | Docker-required (501 verified) |
-| PPTX | PDF | Gotenberg | Docker-required (501 verified) |
+| DOCX | PDF | LibreOffice (headless) | Verified |
+| XLSX | PDF | LibreOffice (headless) | Verified |
+| PPTX | PDF | LibreOffice (headless) | Verified |
 
-Note: the LibreOffice binary **is** present in this VM
-(`/usr/bin/libreoffice`), but the backend deliberately never invokes
-it — subprocess conversion of uploads is disabled by policy in this
-phase, so Office → PDF stays a 501 here and runs via Gotenberg in
-Docker instead.
+Note: Office → PDF was enabled by the user on 2026-12-08. It runs
+headless LibreOffice 24.2.7.2 (`/usr/bin/libreoffice`) as a subprocess
+with no shell, a per-job profile dir, a 120s timeout, and PDF output
+validation. In Docker/production the same pairs go through Gotenberg
+instead (see `docker-compose.yml`).
 
 ## OCR (image → text)
 

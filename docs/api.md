@@ -86,10 +86,10 @@ curl -F "file=@sample.jpg" -F "target_format=png" \
 ```
 
 Errors: `422` — unsupported pair, corrupt file, empty file, oversized file.
-- `501` — the pair needs LibreOffice/Gotenberg via Docker, e.g.
-  DOCX → PDF:
+- `501` — the pair needs a service that is not installed in this
+  deployment, e.g. OCR without Tesseract:
   ```json
-  { "detail": "Office to PDF conversion requires LibreOffice/Gotenberg via Docker, which is not available in this deployment. Subprocess conversion of uploaded files is disabled by policy in this phase." }
+  { "detail": "OCR requires Tesseract, which is not installed in this VM. Install tesseract-ocr (or run the OCR service via Docker) to enable it." }
   ```
 
 ### `GET /api/v1/conversions/{id}`

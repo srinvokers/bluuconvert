@@ -2,8 +2,8 @@
 
 Covers the API contract: health/formats/capabilities, image
 conversions (magic-byte verified), PDF->TXT, CSV<->XLSX, rejection of
-corrupt/empty/oversized/unsupported uploads, the DOCX->PDF 501, and
-download + delete behaviour.
+corrupt/empty/oversized/unsupported uploads, Office -> PDF via LibreOffice,
+and download + delete behaviour.
 
 Assertions are written against the documented contract and tolerate
 minor shape differences (200 vs 201, "done" vs "completed") but NOT
@@ -19,7 +19,6 @@ from conftest import fixture_path
 PNG_MAGIC = bytes.fromhex("89504E470D0A1A0A")
 JPG_MAGIC = bytes.fromhex("FFD8FF")
 PDF_MAGIC = b"%PDF"
-DOCKER_MSG = "requires LibreOffice/Gotenberg via Docker"
 
 
 def _convert(client, filename, target_format):
@@ -69,13 +68,18 @@ def test_formats_lists_image_pairs(client):
     assert "jpg" in text and "png" in text
 
 
-def test_capabilities_reports_office_pdf_unavailable(client):
+def test_capabilities_reports_office_pdf_available(client):
     r = client.get("/api/v1/capabilities")
     assert r.status_code == 200
     body = r.json()
     engines = body.get("engines", {})
-    assert "docker" in str(engines.get("office_pdf", "")).lower()
+    assert "available" in str(engines.get("office_pdf", "")).lower()
+    assert "libreoffice" in str(engines.get("office_pdf", "")).lower()
     assert body.get("limits", {}).get("max_upload_bytes") == 25 * 1024 * 1024
+    docker_pairs = body.get("docker_required_pairs") or []
+    assert ["docx", "pdf"] not in docker_pairs
+    assert ["xlsx", "pdf"] not in docker_pairs
+    assert ["pptx", "pdf"] not in docker_pairs
 
 
 # --- image conversions (magic-byte verified) --------------------------
@@ -182,12 +186,18 @@ def test_oversized_file_rejected(client):
     assert r.status_code in (400, 413, 422), r.text
 
 
-# --- Docker-required pair ----------------------------------------------
+# --- Office -> PDF (LibreOffice, enabled 2026-12-08) --------------------
 
-def test_docx_to_pdf_returns_501_with_docker_message(client):
-    r = _convert(client, "sample.docx", "pdf")
-    assert r.status_code == 501, r.text
-    assert DOCKER_MSG in r.text
+@pytest.mark.parametrize(
+    "filename", ["sample.docx", "sample.xlsx", "sample.pptx"]
+)
+def test_office_to_pdf_returns_real_pdf(client, filename):
+    r = _convert(client, filename, "pdf")
+    assert r.status_code in (200, 201), r.text
+    dl = _download(client, r)
+    assert dl.status_code == 200
+    assert dl.content[:5] == b"%PDF-"
+    assert len(dl.content) > 1000
 
 
 # --- job lifecycle: get, download, delete ------------------------------
