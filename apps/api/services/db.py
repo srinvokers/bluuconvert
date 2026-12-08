@@ -7,16 +7,45 @@ Tables (no document contents in the DB, only paths + metadata):
 - conversion_files(id, job_id, input_storage_path, output_storage_path,
   output_filename, mime_type, file_size, created_at)
 
-DB file: apps/api/jobs.db (gitignored).
+DB file: apps/api/jobs.db (gitignored), unless OPENCONVERT_DB_PATH
+is set (tests point it at a temp file; Docker points it at the
+storage volume so the DB survives container recreation).
 """
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / "jobs.db"
+DB_PATH = Path(
+    os.environ.get("OPENCONVERT_DB_PATH")
+    or Path(__file__).resolve().parent.parent / "jobs.db"
+)
+
+# How long jobs/files are kept (hours), from RETENTION_HOURS.
+# The same value drives the file purge (workers/cleanup-worker) and
+# the DB expiry below, so rows and files disappear together.
+DEFAULT_RETENTION_HOURS = 1.0
+MAX_RETENTION_HOURS = 24 * 7
+
+
+def retention_hours() -> float:
+    """Configured retention in hours (RETENTION_HOURS, default 1).
+
+    Invalid, empty or missing values fall back to the default and
+    out-of-range values are clamped to 0.25..168h. Never raises — a
+    bad env var must not crash startup.
+    """
+    raw = os.environ.get("RETENTION_HOURS")
+    if raw is None or not str(raw).strip():
+        return DEFAULT_RETENTION_HOURS
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return DEFAULT_RETENTION_HOURS
+    return max(0.25, min(MAX_RETENTION_HOURS, value))
 
 
 def _utcnow() -> str:
@@ -65,7 +94,7 @@ def init_db() -> None:
 def create_job(job_id: str, original_filename: str, source_format: str,
                target_format: str, file_size: int, user_id: str | None = None) -> dict:
     now = _utcnow()
-    expires = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    expires = (datetime.now(timezone.utc) + timedelta(hours=retention_hours())).isoformat()
     with _connect() as conn:
         conn.execute(
             "INSERT INTO conversion_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -150,10 +179,10 @@ def delete_files_for_job(job_id: str) -> None:
         conn.execute("DELETE FROM conversion_files WHERE job_id=?", (job_id,))
 
 
-def purge_expired_rows(now: str | None = None) -> dict:
+def purge_expired_rows(now: str | None = None, retention: float | None = None) -> dict:
     """Delete expired jobs and their file rows (M3).
 
-    Jobs carry ``expires_at`` (created + 1h); file rows linked to an
+    Jobs carry ``expires_at`` (created + retention); file rows linked to an
     expired job go with it. Standalone uploads (``job_id IS NULL``,
     e.g. ``POST /files/upload`` with no conversion) have no expiry
     column, so they expire on age instead. Returns counts. The
@@ -162,7 +191,8 @@ def purge_expired_rows(now: str | None = None) -> dict:
     runs both together.
     """
     now = now or _utcnow()
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    retention = retention if retention is not None else retention_hours()
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=retention)).isoformat()
     with _connect() as conn:
         cur = conn.execute(
             "DELETE FROM conversion_files WHERE job_id IN "
