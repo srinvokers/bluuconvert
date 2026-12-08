@@ -5,7 +5,7 @@
 | Environment | How to run | DB / queue / Office → PDF |
 | --- | --- | --- |
 | Local VM (this machine) | venv + uvicorn (below) | SQLite, synchronous jobs, Office → PDF via local LibreOffice |
-| Production (Docker host) | `docker compose up` | Postgres 16, Redis 7, Gotenberg 8 |
+| Production (Docker host) | `docker compose up` | SQLite + local disk, Office → PDF via LibreOffice in the api image, OCR via Tesseract in the api image |
 
 ## Local VM (development)
 
@@ -56,35 +56,34 @@ pytest -v
 
 > Note: `docker-compose.yml` was written but **never run in this VM**
 > (no Docker here). It is intended for a Docker host, where the
-> commands below apply.
+> commands below apply — please verify the build there.
 
 On any machine with Docker Compose v2:
 
 ```bash
-cp .env.example .env
-# Edit .env: set POSTGRES_PASSWORD (DATABASE_URL derives from it
-# automatically unless you override it explicitly)
+cp .env.example .env   # optional; defaults work out of the box
 docker compose up --build -d
-docker compose ps            # all services healthy
+docker compose ps            # both services healthy
 docker compose logs -f api
 # API: http://localhost:8000, Web: http://localhost:3000
 ```
 
-The compose file defines healthchecks for postgres, redis, gotenberg,
-and the api; `api` and `web` only start once their dependencies are
-healthy. Data lives in named volumes (`postgres_data`, `redis_data`,
-`storage_data`) so `docker compose down` does not delete it; use
-`docker compose down -v` only if you intend to wipe data.
+The compose file runs two services: `api` (FastAPI, with LibreOffice
+and Tesseract installed in its image so Office → PDF and OCR work
+with no external services) and `web` (Next.js, which proxies its
+`/api/*` calls to the `api` service). `web` only starts once `api`
+is healthy. Jobs and files live in the named `storage_data` volume
+(the SQLite DB is pointed at the same volume via
+`OPENCONVERT_DB_PATH`), so `docker compose down` does not delete
+them; use `docker compose down -v` only if you intend to wipe data.
 
 ## Backups
 
-- **Postgres:** `docker compose exec postgres pg_dump -U openconvert openconvert > backup.sql`
-  (restore with `psql`). Schedule nightly dumps and keep them off-host.
-- **Storage volume:** back up `storage_data` (uploads/outputs) alongside
-  the DB dump; job records reference files by id, so the two must be
-  consistent. Retention (`RETENTION_HOURS=1`) means most files are
-  short-lived — back up the DB, not the transient file store, unless
-  you raise retention.
+- **SQLite + storage volume:** back up the `storage_data` volume —
+  it holds both `jobs.db` (job records) and the uploads/outputs, and
+  the two must stay consistent. Retention (`RETENTION_HOURS=1`) means
+  most files are short-lived — back up the DB, not the transient file
+  store, unless you raise retention.
 - **VM dev:** `jobs.db` is a single SQLite file — copy it; `storage/`
   is transient.
 
@@ -97,7 +96,7 @@ healthy. Data lives in named volumes (`postgres_data`, `redis_data`,
 - Metrics/alerting are not wired up in this phase. At minimum, alert
   on: health endpoint down, disk usage on the storage volume
   (uploads are capped by `MAX_FILE_MB` but retention cleanup must be
-  running), and Gotenberg health in production.
+  running).
 - To scale: run more `api` replicas behind a load balancer (stateless
   except for the shared storage volume — use shared/object storage
   before scaling past one host).
