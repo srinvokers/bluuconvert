@@ -4,8 +4,9 @@ export const API_BASE =
   (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_API_URL) ||
   'http://localhost:8000';
 
-export interface FormatInfo { name: string; extension: string; mime_type?: string; category?: string; }
-export interface FormatsResponse { formats?: FormatInfo[] | string[]; [k: string]: unknown; }
+/** One entry of GET /api/v1/formats: `{source, target, engine, status}`. */
+export interface FormatInfo { source: string; target: string; engine: string; status: string; }
+export interface FormatsResponse { formats?: FormatInfo[]; [k: string]: unknown; }
 export interface CapabilitiesResponse { conversions?: Record<string, string[]>; supported_pairs?: Array<[string, string]>; [k: string]: unknown; }
 export interface ConversionJob {
   id: string; status: string; source_format?: string; target_format?: string;
@@ -34,7 +35,7 @@ export const api = {
   capabilities: () => req<CapabilitiesResponse>('/api/v1/capabilities'),
   upload: async (file: File) => {
     const fd = new FormData(); fd.append('file', file);
-    return req<{ id: string; [k: string]: unknown }>('/api/v1/files/upload', { method: 'POST', body: fd });
+    return req<{ file_id: string; original_filename: string; size_bytes: number; mime_type: string; source_format: string }>('/api/v1/files/upload', { method: 'POST', body: fd });
   },
   convert: async (file: File, targetFormat: string, opts?: { quality?: number; width?: number; height?: number }) => {
     const fd = new FormData();
@@ -53,13 +54,38 @@ export const api = {
       : `${API_BASE}/api/v1/files/${encodeURIComponent(job.id)}/download`,
 };
 
-/** Hardcoded fallback pairs matching the backend contract, used when /formats is unreachable. */
+/** Hardcoded fallback pairs matching the backend registry
+ * (`packages/conversion-types/registry.py`), used when /formats is
+ * unreachable. Only pairs the backend actually supports — no `tiff`,
+ * no `txt -> pdf`, and the PDF targets the old list hid
+ * (`png/jpg/docx/xlsx/pptx/csv`, plus OCR `txt-ocr`). */
 export const FALLBACK_FORMATS: Record<string, string[]> = {
-  jpg: ['png', 'webp', 'pdf'], jpeg: ['png', 'webp', 'pdf'],
-  png: ['jpg', 'webp', 'pdf'], webp: ['png', 'jpg', 'pdf'],
-  gif: ['png', 'jpg'], bmp: ['png', 'jpg'], tiff: ['png', 'jpg'],
-  pdf: ['txt'], csv: ['xlsx'], xlsx: ['csv'], txt: ['pdf'],
+  jpg: ['png', 'webp', 'pdf', 'txt'], jpeg: ['png', 'webp', 'pdf', 'txt'],
+  png: ['jpg', 'webp', 'pdf', 'txt'], webp: ['png', 'jpg', 'pdf'],
+  gif: ['png'], bmp: ['png'],
+  pdf: ['txt', 'png', 'jpg', 'docx', 'xlsx', 'pptx', 'csv', 'txt-ocr'],
+  csv: ['xlsx'], xlsx: ['csv', 'pdf'],
+  docx: ['txt', 'pdf'], pptx: ['pdf'],
 };
+
+/** Build a source -> targets map from a GET /api/v1/formats response.
+ * Only `status === 'supported'` pairs can actually run
+ * (`docker-required` pairs fail with 501). Returns null when the
+ * response has no usable pairs, so the caller can fall back to
+ * FALLBACK_FORMATS. */
+export function pairsFromFormats(r: FormatsResponse): Record<string, string[]> | null {
+  const list = r.formats;
+  if (!Array.isArray(list) || !list.length) return null;
+  const pairs: Record<string, string[]> = {};
+  for (const f of list as unknown[]) {
+    if (typeof f !== 'object' || f === null) continue;
+    const { source, target, status } = f as { source?: unknown; target?: unknown; status?: unknown };
+    if (typeof source !== 'string' || typeof target !== 'string') continue;
+    if (status !== 'supported') continue;
+    (pairs[source] ??= []).push(target);
+  }
+  return Object.keys(pairs).length ? pairs : null;
+}
 export const POPULAR_CONVERSIONS: Array<[string, string]> = [
   ['jpg', 'png'], ['png', 'jpg'], ['jpg', 'webp'], ['webp', 'png'],
   ['jpg', 'pdf'], ['pdf', 'txt'], ['csv', 'xlsx'], ['xlsx', 'csv'],
