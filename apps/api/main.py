@@ -36,6 +36,8 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from starlette.middleware.base import BaseHTTPMiddleware  # noqa: E402
 
 from apps.api.routers import conversions, files, health, images, pdf_ops  # noqa: E402
+from apps.api.routers import batch  # noqa: E402
+from apps.api.routers import jobs  # noqa: E402
 from apps.api.services import db  # noqa: E402
 
 VERSION = "0.1.0"
@@ -56,8 +58,10 @@ app.add_middleware(SecureHeadersMiddleware)
 app.include_router(health.router, prefix="/api/v1", tags=["meta"])
 app.include_router(files.router, prefix="/api/v1", tags=["files"])
 app.include_router(conversions.router, prefix="/api/v1", tags=["conversions"])
+app.include_router(batch.router, prefix="/api/v1", tags=["batch"])
 app.include_router(pdf_ops.router, prefix="/api/v1", tags=["pdf"])
 app.include_router(images.router, prefix="/api/v1", tags=["images"])
+app.include_router(jobs.router, prefix="/api/v1", tags=["jobs"])
 
 
 @app.on_event("startup")

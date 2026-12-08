@@ -151,3 +151,113 @@ def test_router_pdf_to_txt_ocr(scanned_pdf, tmp_path):
     result = route("pdf", "txt-ocr", scanned_pdf, tmp_path, "scan.pdf", ConversionOptions())
     assert result.engine == "ocr"
     assert "OpenConvert" in Path(result.output_path).read_text(encoding="utf-8")
+
+
+# --- OCR timeout (Phase 4) ------------------------------------------------
+# Timeout plumbing is tested with a stubbed pytesseract so no giant/slow
+# input is needed; the real-Tesseract end-to-end case above still covers
+# the happy path.
+
+def test_ocr_timeout_default_is_60(monkeypatch):
+    monkeypatch.delenv("OPENCONVERT_OCR_TIMEOUT", raising=False)
+    assert ocr_adapter.ocr_timeout_seconds() == 60
+    assert ocr_adapter.DEFAULT_OCR_TIMEOUT == 60
+
+
+def test_ocr_timeout_env_override_is_honoured(monkeypatch):
+    monkeypatch.setenv("OPENCONVERT_OCR_TIMEOUT", "30")
+    assert ocr_adapter.ocr_timeout_seconds() == 30
+    monkeypatch.setenv("OPENCONVERT_OCR_TIMEOUT", "120")
+    assert ocr_adapter.ocr_timeout_seconds() == 120
+
+
+def test_ocr_timeout_invalid_env_falls_back_to_default(monkeypatch):
+    for bad in ("not-a-number", "", "   ", "1e3x"):
+        monkeypatch.setenv("OPENCONVERT_OCR_TIMEOUT", bad)
+        assert ocr_adapter.ocr_timeout_seconds() == 60, bad
+
+
+def test_ocr_timeout_env_is_clamped(monkeypatch):
+    monkeypatch.setenv("OPENCONVERT_OCR_TIMEOUT", "1")
+    assert ocr_adapter.ocr_timeout_seconds() == 5
+    monkeypatch.setenv("OPENCONVERT_OCR_TIMEOUT", "0")
+    assert ocr_adapter.ocr_timeout_seconds() == 5
+    monkeypatch.setenv("OPENCONVERT_OCR_TIMEOUT", "-10")
+    assert ocr_adapter.ocr_timeout_seconds() == 5
+    monkeypatch.setenv("OPENCONVERT_OCR_TIMEOUT", "9999")
+    assert ocr_adapter.ocr_timeout_seconds() == 600
+
+
+def test_ocr_passes_timeout_to_tesseract(monkeypatch, text_png, tmp_path):
+    import pytesseract
+
+    seen: dict = {}
+
+    def fake_image_to_string(img, lang=None, timeout=0, **kwargs):
+        seen["timeout"] = timeout
+        seen["lang"] = lang
+        return "Hello OpenConvert OCR"
+
+    monkeypatch.setenv("OPENCONVERT_OCR_TIMEOUT", "42")
+    monkeypatch.setattr(pytesseract, "image_to_string", fake_image_to_string)
+    out = tmp_path / "out.txt"
+    ocr_adapter.convert(text_png, out, ConversionOptions())
+    assert seen["timeout"] == 42
+    assert seen["lang"] == "ind+eng"
+    assert out.read_text(encoding="utf-8") == "Hello OpenConvert OCR"
+
+
+def test_image_ocr_timeout_raises_conversion_error(monkeypatch, text_png, tmp_path):
+    import pytesseract
+
+    def slow_image_to_string(img, lang=None, timeout=0, **kwargs):
+        raise RuntimeError("Tesseract process timeout after 60 seconds")
+
+    monkeypatch.delenv("OPENCONVERT_OCR_TIMEOUT", raising=False)
+    monkeypatch.setattr(pytesseract, "image_to_string", slow_image_to_string)
+    with pytest.raises(ConversionError) as excinfo:
+        ocr_adapter.convert(text_png, tmp_path / "out.txt", ConversionOptions())
+    assert "timed out after 60s" in str(excinfo.value)
+    assert "OPENCONVERT_OCR_TIMEOUT" in str(excinfo.value)
+    assert "image" in str(excinfo.value)
+
+
+def test_pdf_ocr_timeout_raises_conversion_error(monkeypatch, scanned_pdf, tmp_path):
+    import pytesseract
+
+    def slow_image_to_string(img, lang=None, timeout=0, **kwargs):
+        raise RuntimeError("tesseract timed out")
+
+    monkeypatch.setattr(pytesseract, "image_to_string", slow_image_to_string)
+    with pytest.raises(ConversionError) as excinfo:
+        ocr_adapter.convert(scanned_pdf, tmp_path / "out.txt-ocr", ConversionOptions())
+    assert "timed out" in str(excinfo.value)
+    assert "page 1 of 2" in str(excinfo.value)
+
+
+def test_searchable_pdf_ocr_timeout_raises_conversion_error(monkeypatch, scanned_pdf, tmp_path):
+    import pytesseract
+
+    def slow_image_to_data(img, lang=None, output_type=None, timeout=0, **kwargs):
+        raise RuntimeError("Tesseract process timeout")
+
+    monkeypatch.setattr(pytesseract, "image_to_data", slow_image_to_data)
+    with pytest.raises(ConversionError) as excinfo:
+        ocr_adapter.ocr_pdf_to_searchable_pdf(scanned_pdf, tmp_path / "ocr.pdf")
+    assert "timed out" in str(excinfo.value)
+    assert "OPENCONVERT_OCR_TIMEOUT" in str(excinfo.value)
+    assert "page 1 of 2" in str(excinfo.value)
+
+
+def test_ocr_timeout_error_is_not_invented_text(monkeypatch, text_png, tmp_path):
+    """A timeout must fail the job, never write invented text."""
+    import pytesseract
+
+    def slow_image_to_string(img, lang=None, timeout=0, **kwargs):
+        raise RuntimeError("timeout waiting for tesseract")
+
+    monkeypatch.setattr(pytesseract, "image_to_string", slow_image_to_string)
+    out = tmp_path / "out.txt"
+    with pytest.raises(ConversionError):
+        ocr_adapter.convert(text_png, out, ConversionOptions())
+    assert not out.exists()

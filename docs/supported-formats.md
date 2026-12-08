@@ -3,7 +3,7 @@
 Status legend:
 
 - **Verified** — exercised by a test in `tests/` that ran and passed in
-  this VM on 2026-12-08 (full suite: **114 passed, 0 failed**,
+  this VM on 2026-12-08 (full suite: **144 passed, 0 failed**,
   `.venv/bin/python -m pytest tests/ -q`).
 - **Supported — not test-verified** — present in the backend's format
   registry (`packages/conversion-types/registry.py`, 27 pairs total)
@@ -51,6 +51,33 @@ pages, delete pages, extract images
 | From | To | Engine | Status |
 | --- | --- | --- | --- |
 | PDF | searchable PDF (OCR) | Tesseract 5.3.4 | Verified |
+
+### PDF reconstruction quality (PDF → DOCX / XLSX / PPTX / CSV)
+
+Best-effort reconstruction from extracted text/tables — every such
+output carries a quality warning in the response. Verified against
+`tests/fixtures/sample.pdf`, `multipage.pdf`, `with_image.pdf` and
+`with_table.pdf` (see `tests/integration/test_reconstruction_api.py`):
+
+- **DOCX:** page text survives as paragraphs under a "Page N"
+  heading; ruled tables detected by pdfplumber become real Word
+  tables, with surrounding text kept in reading order around them.
+  Layout, fonts and embedded images are NOT preserved.
+- **XLSX:** detected tables become a "Tables" sheet (one labelled
+  block per table, "Page N — Table M"). If no table is detected the
+  file falls back to a sheet labelled "Text" with Page/Text rows —
+  one text line per row.
+- **PPTX:** one slide per page; the slide title is the page's first
+  non-empty line and the remaining lines follow as body text.
+  Layout, fonts and embedded images are NOT preserved.
+- **CSV:** detected tables are written as CSV rows; with no table,
+  one text line per row under a "text" header.
+- **What does not survive in any target:** original layout and
+  positions, fonts and sizes, and embedded images (e.g.
+  `with_image.pdf` keeps only its caption text — use
+  `POST /api/v1/pdf/extract-images` to get the images themselves).
+  Scanned/image-only PDFs have no extractable text at all — OCR
+  them first (`txt-ocr` / `POST /api/v1/pdf/ocr`).
 
 ## Spreadsheets (openpyxl)
 

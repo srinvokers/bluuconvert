@@ -3,6 +3,7 @@ watermark, page-numbers, extract-pages, delete-pages, extract-images."""
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Form, HTTPException, UploadFile
@@ -112,7 +113,11 @@ async def ocr(file: UploadFile):
     stored = await _one_pdf(file)
     out_path = _out_path("pdf")
     try:
-        result = ocr_adapter.ocr_pdf_to_searchable_pdf(stored["storage_path"], out_path)
+        # OCR is synchronous CPU-bound work; run it in a threadpool so
+        # the event loop stays responsive for other requests.
+        result = await asyncio.to_thread(
+            ocr_adapter.ocr_pdf_to_searchable_pdf, stored["storage_path"], out_path
+        )
     except ConversionNotSupported as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     except ConversionError as exc:

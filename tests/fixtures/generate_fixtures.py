@@ -75,6 +75,47 @@ def main() -> None:
     c.showPage()
     c.save()
 
+    # with_table.pdf — one A4 page with a real ruled table (detectable
+    # by pdfplumber) plus text before and after it, for reconstruction
+    # tests (PDF -> DOCX/XLSX/CSV table extraction).
+    from reportlab.lib import colors
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import (
+        Paragraph,
+        SimpleDocTemplate,
+        Spacer,
+        Table,
+        TableStyle,
+    )
+
+    table_path = os.path.join(HERE, "with_table.pdf")
+    styles = getSampleStyleSheet()
+    table_data = [
+        ["name", "value"],
+        ["alpha", "1"],
+        ["beta", "2"],
+        ["gamma", "3"],
+    ]
+    table = Table(table_data, colWidths=[200, 100])
+    table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 1, colors.black),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+            ]
+        )
+    )
+    SimpleDocTemplate(table_path, pagesize=A4).build(
+        [
+            Paragraph("Sales Report", styles["Heading1"]),
+            Paragraph("Monthly figures follow.", styles["Normal"]),
+            Spacer(1, 12),
+            table,
+            Spacer(1, 12),
+            Paragraph("End of report.", styles["Normal"]),
+        ]
+    )
+
     # sample.csv — header + 3 rows
     with open(os.path.join(HERE, "sample.csv"), "w", newline="") as f:
         w = csv.writer(f)

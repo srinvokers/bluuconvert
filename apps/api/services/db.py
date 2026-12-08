@@ -148,3 +148,59 @@ def delete_file(file_id: str) -> None:
 def delete_files_for_job(job_id: str) -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM conversion_files WHERE job_id=?", (job_id,))
+
+
+VALID_STATUSES = ("pending", "processing", "completed", "failed")
+
+
+def _validate_status(status: str | None) -> str | None:
+    if status is None:
+        return None
+    if status not in VALID_STATUSES:
+        raise ValueError(f"invalid status: {status!r}")
+    return status
+
+
+def _clamp_limit(limit: int) -> int:
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        return 50
+    return max(1, min(100, limit))
+
+
+def list_jobs(status: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
+    """Job dicts ordered by created_at DESC (newest first).
+
+    ``status`` must be one of VALID_STATUSES (ValueError otherwise);
+    ``limit`` is clamped to 1..100 and ``offset`` to >= 0.
+    """
+    _validate_status(status)
+    limit = _clamp_limit(limit)
+    try:
+        offset = max(0, int(offset))
+    except (TypeError, ValueError):
+        offset = 0
+    sql = "SELECT * FROM conversion_jobs"
+    params: list = []
+    if status is not None:
+        sql += " WHERE status=?"
+        params.append(status)
+    sql += " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?"
+    params.extend([limit, offset])
+    with _connect() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [dict(row) for row in rows]
+
+
+def count_jobs(status: str | None = None) -> int:
+    """Number of jobs, optionally filtered by status."""
+    _validate_status(status)
+    sql = "SELECT COUNT(*) FROM conversion_jobs"
+    params: list = []
+    if status is not None:
+        sql += " WHERE status=?"
+        params.append(status)
+    with _connect() as conn:
+        row = conn.execute(sql, params).fetchone()
+    return row[0] if row else 0

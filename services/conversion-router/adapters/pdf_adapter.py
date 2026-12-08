@@ -145,16 +145,83 @@ def _page_texts(input_path: Path) -> list[str]:
     return texts
 
 
+def _docx_page_content(input_path: Path) -> list[list[tuple[str, object]]]:
+    """Per page, ordered ("text", line) / ("table", rows) elements.
+
+    Uses pdfplumber: text lines and detected tables are merged in
+    top-to-bottom order, so surrounding text stays in reading order
+    around each table. Text lines that fall inside a table's bounding
+    box are skipped — their content already appears as table cells.
+    Returns [] if pdfplumber cannot open the file (caller falls back
+    to plain pypdf text lines).
+    """
+    pages: list[list[tuple[str, object]]] = []
+    try:
+        with pdfplumber.open(str(input_path)) as pdf:
+            for page in pdf.pages:
+                items: list[tuple[float, str, object]] = []
+                bboxes: list[tuple[float, float, float, float]] = []
+                try:
+                    tables = page.find_tables()
+                except Exception:
+                    tables = []
+                for table in tables:
+                    try:
+                        rows = table.extract()
+                    except Exception:
+                        continue
+                    if not rows:
+                        continue
+                    bboxes.append(table.bbox)
+                    items.append((float(table.bbox[1]), "table", rows))
+                try:
+                    lines = page.extract_text_lines()
+                except Exception:
+                    lines = []
+                for line in lines:
+                    text = (line.get("text") or "").strip()
+                    if not text:
+                        continue
+                    top = float(line.get("top", 0))
+                    if any(t0 - 1 <= top <= b1 + 1 for (_x0, t0, _x1, b1) in bboxes):
+                        continue  # cell text; already in the table
+                    items.append((top, "text", text))
+                items.sort(key=lambda it: it[0])
+                pages.append([(kind, val) for _top, kind, val in items])
+        return pages
+    except Exception:
+        return []
+
+
 def _to_docx(input_path: Path, output_path: Path) -> dict:
     from docx import Document
 
     doc = Document()
-    for i, text in enumerate(_page_texts(input_path)):
+    texts = _page_texts(input_path)
+    page_contents = _docx_page_content(input_path)
+    for i in range(max(len(texts), len(page_contents))):
         if i:
             doc.add_page_break()
         doc.add_heading(f"Page {i + 1}", level=2)
-        for line in text.splitlines():
-            doc.add_paragraph(line)
+        content = page_contents[i] if i < len(page_contents) else []
+        if content:
+            for kind, value in content:
+                if kind == "text":
+                    doc.add_paragraph(value)  # type: ignore[arg-type]
+                else:
+                    rows = value  # type: ignore[assignment]
+                    table = doc.add_table(
+                        rows=0, cols=max(len(r) for r in rows)
+                    )
+                    table.style = "Table Grid"
+                    for row in rows:
+                        cells = table.add_row().cells
+                        for j, cell in enumerate(row):
+                            cells[j].text = "" if cell is None else str(cell)
+        else:
+            # No pdfplumber content for this page: plain text fallback.
+            for line in (texts[i] if i < len(texts) else "").splitlines():
+                doc.add_paragraph(line)
     doc.save(str(output_path))
     return {"warning": BEST_EFFORT_WARNING, "extra": {}}
 
@@ -166,11 +233,13 @@ def _to_xlsx(input_path: Path, output_path: Path) -> dict:
     ws = wb.active
     ws.title = "Tables"
     rows_written = 0
+    tables_found = 0
     try:
         with pdfplumber.open(str(input_path)) as pdf:
             for pno, page in enumerate(pdf.pages):
                 tables = page.extract_tables() or []
                 for tno, table in enumerate(tables):
+                    tables_found += 1
                     if rows_written:
                         ws.append([])
                     ws.append([f"Page {pno + 1} — Table {tno + 1}"])
@@ -180,14 +249,17 @@ def _to_xlsx(input_path: Path, output_path: Path) -> dict:
     except Exception as exc:
         raise ConversionError(f"table extraction failed: {exc}") from exc
     if rows_written == 0:
-        # Fallback: one text line per row so the file is still useful.
+        # Fallback: no tables detected. Label the sheet "Text" (not
+        # "Tables") and keep the Page/Text header so the fallback is
+        # obvious — one text line per row.
+        ws.title = "Text"
         ws.append(["Page", "Text"])
         for i, text in enumerate(_page_texts(input_path)):
             for line in text.splitlines():
                 ws.append([i + 1, line])
                 rows_written += 1
     wb.save(str(output_path))
-    return {"warning": BEST_EFFORT_WARNING, "extra": {"rows": rows_written}}
+    return {"warning": BEST_EFFORT_WARNING, "extra": {"rows": rows_written, "tables": tables_found}}
 
 
 def _to_pptx(input_path: Path, output_path: Path) -> dict:
@@ -201,11 +273,20 @@ def _to_pptx(input_path: Path, output_path: Path) -> dict:
         tx = slide.shapes.add_textbox(Inches(0.5), Inches(0.5), Inches(9), Inches(6.5))
         tf = tx.text_frame
         tf.word_wrap = True
-        tf.text = f"Page {i + 1}"
+        # First non-empty line becomes the slide title; the remaining
+        # lines follow as body text. A blank page keeps "Page N" so the
+        # slide is never empty.
+        lines = text.splitlines()
+        title = next((ln.strip() for ln in lines if ln.strip()), None)
+        tf.text = title if title else f"Page {i + 1}"
         for para in tf.paragraphs:
             for run in para.runs:
                 run.font.size = Pt(18)
-        for line in text.splitlines():
+        title_used = False
+        for line in lines:
+            if not title_used and title is not None and line.strip() == title:
+                title_used = True
+                continue
             p = tf.add_paragraph()
             p.text = line
             for run in p.runs:

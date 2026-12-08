@@ -142,3 +142,66 @@ call in practice; the job shape above applies.
 Errors are JSON: `{ "detail": "<message>" }` with the HTTP status
 above. Validation failures from FastAPI use its standard `detail`
 array.
+
+## Batch conversions
+
+### `POST /api/v1/conversions/batch`
+
+Convert many files to one target format in a single request.
+Multipart: repeat the `files` field once per file, plus one
+`target_format` form field (e.g. `txt`). The same optional fields as
+the single conversion are accepted: `quality`, `width`, `height`,
+`pages`. Each file is validated and stored with the same checks as a
+single upload (magic bytes, 25 MB limit, no path traversal), gets its
+own job row, and is converted with the same engine as a single
+conversion; conversions run concurrently in a threadpool.
+
+```bash
+curl -F "files=@a.pdf" -F "files=@b.docx" -F "target_format=txt" \
+  http://localhost:8000/api/v1/conversions/batch
+```
+
+```json
+// 200 OK — at least one file succeeded
+{
+  "target_format": "txt",
+  "succeeded": 2,
+  "failed": 1,
+  "results": [
+    {
+      "original_filename": "a.pdf",
+      "status": "completed",
+      "job_id": "job-123",
+      "output_filename": "a.txt",
+      "download_url": "/api/v1/files/<id>/download"
+    },
+    {
+      "original_filename": "bad.bin",
+      "status": "failed",
+      "job_id": "job-456",
+      "error": "unsupported file extension '.bin'"
+    }
+  ],
+  "zip_file_id": "<id>",
+  "zip_filename": "openconvert-batch-<id8>.zip",
+  "zip_download_url": "/api/v1/files/<id>/download"
+}
+```
+
+Per-file failure semantics: a file that fails validation or
+conversion is recorded as a `failed` job (check it with
+`GET /api/v1/conversions/{job_id}` — `status` is `failed` and
+`error_message` holds the reason) and listed in `results` with its
+`error`. It never silently disappears and never aborts the other
+files. A per-file `warning` from the converter is included when
+present. When two outputs would share a name inside the ZIP (e.g.
+`sample.pdf` and `sample.docx` both become `sample.txt`), later
+entries are de-duplicated as `sample (2).txt`. The ZIP itself is a
+registered output file, downloadable at `zip_download_url`
+(`application/zip`); each successful output is also downloadable
+individually via its own `download_url`.
+
+If every file fails there is no ZIP and the response is an error with
+the same `results` list in the body: `422` in general, or `501` when
+every failure is "not available in this deployment" (e.g. a missing
+engine). An empty file list is `422`.

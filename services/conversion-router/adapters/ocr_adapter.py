@@ -12,11 +12,17 @@
 
 Blank/corrupt input raises :class:`ConversionError` — never invented
 text. Tesseract missing raises :class:`ConversionNotSupported` (501).
+
+Each Tesseract call is bounded by a per-call timeout (see
+:func:`ocr_timeout_seconds`, env ``OPENCONVERT_OCR_TIMEOUT``, default
+60s, clamped to 5..600s). A timed-out call raises :class:`ConversionError`
+with a clear message instead of hanging the job.
 """
 
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -37,6 +43,49 @@ OCR_MESSAGE = (
 LANGS = "ind+eng"
 # 300 dpi rendering gives Tesseract clean glyphs for scanned pages.
 OCR_DPI = 300
+
+# Per-call Tesseract timeout (seconds). Overridable with the
+# OPENCONVERT_OCR_TIMEOUT env var; see ocr_timeout_seconds().
+DEFAULT_OCR_TIMEOUT = 60
+MIN_OCR_TIMEOUT = 5
+MAX_OCR_TIMEOUT = 600
+OCR_TIMEOUT_ENV = "OPENCONVERT_OCR_TIMEOUT"
+
+
+def ocr_timeout_seconds() -> int:
+    """Per-call OCR timeout in seconds.
+
+    Reads ``OPENCONVERT_OCR_TIMEOUT``; invalid, empty or missing values
+    fall back to the default (60s) and out-of-range values are clamped
+    to 5..600s. Never raises — a bad env var must not crash startup.
+    """
+    raw = os.environ.get(OCR_TIMEOUT_ENV)
+    if raw is None or not str(raw).strip():
+        return DEFAULT_OCR_TIMEOUT
+    try:
+        value = int(float(str(raw).strip()))
+    except (TypeError, ValueError):
+        return DEFAULT_OCR_TIMEOUT
+    return max(MIN_OCR_TIMEOUT, min(MAX_OCR_TIMEOUT, value))
+
+
+def _is_timeout_error(exc: BaseException) -> bool:
+    """True if ``exc`` indicates a Tesseract timeout.
+
+    pytesseract surfaces a timeout as a RuntimeError mentioning it
+    (or a subprocess.TimeoutExpired bubbling up); match on either.
+    """
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return True
+    msg = str(exc).lower()
+    return "timeout" in msg or "timed out" in msg
+
+
+def _timeout_error(timeout: int, what: str) -> ConversionError:
+    return ConversionError(
+        f"OCR timed out after {timeout}s on {what} "
+        f"(tune {OCR_TIMEOUT_ENV})"
+    )
 
 
 def is_available() -> bool:
@@ -73,12 +122,28 @@ def _require_available() -> None:
         raise ConversionNotSupported(OCR_MESSAGE)
 
 
-def _ocr_image_text(img: Image.Image) -> str:
+def _ocr_image_text(img: Image.Image, what: str = "the image") -> str:
+    import pytesseract
+
+    timeout = ocr_timeout_seconds()
+    try:
+        return pytesseract.image_to_string(img, lang=LANGS, timeout=timeout)
+    except Exception as exc:
+        if _is_timeout_error(exc):
+            raise _timeout_error(timeout, what) from exc
+        raise ConversionError(f"OCR failed: {exc}") from exc
+
+
+def _ocr_image_data(img: Image.Image, what: str, timeout: int) -> dict:
     import pytesseract
 
     try:
-        return pytesseract.image_to_string(img, lang=LANGS)
+        return pytesseract.image_to_data(
+            img, lang=LANGS, output_type=pytesseract.Output.DICT, timeout=timeout
+        )
     except Exception as exc:
+        if _is_timeout_error(exc):
+            raise _timeout_error(timeout, what) from exc
         raise ConversionError(f"OCR failed: {exc}") from exc
 
 
@@ -129,7 +194,10 @@ def convert(input_path: str | Path, output_path: str | Path, options: Conversion
         if target != "txt-ocr":
             raise ConversionError(f"unsupported OCR target for PDF: {target}")
         pages = _render_pdf_pages(input_path, options)
-        texts = [_ocr_image_text(page) for page in pages]
+        texts = [
+            _ocr_image_text(page, f"page {i + 1} of {len(pages)} of the PDF")
+            for i, page in enumerate(pages)
+        ]
         text = "\n".join(texts)
         _require_text(text, "the PDF")
         output_path.write_text(text, encoding="utf-8")
@@ -153,7 +221,6 @@ def ocr_pdf_to_searchable_pdf(
     so the text is extractable with pypdf/pdfplumber while the page
     still looks like the original scan.
     """
-    import pytesseract
     from reportlab.lib.utils import ImageReader
     from reportlab.pdfgen import canvas
 
@@ -161,10 +228,11 @@ def ocr_pdf_to_searchable_pdf(
     options = options or ConversionOptions()
     input_path, output_path = Path(input_path), Path(output_path)
     pages = _render_pdf_pages(input_path, options)
+    timeout = ocr_timeout_seconds()
     texts: list[str] = []
     try:
         c = canvas.Canvas(str(output_path))
-        for img in pages:
+        for pno, img in enumerate(pages):
             width_px, height_px = img.size
             width_pt = width_px * 72.0 / OCR_DPI
             height_pt = height_px * 72.0 / OCR_DPI
@@ -173,12 +241,9 @@ def ocr_pdf_to_searchable_pdf(
             img.save(buf, "JPEG", quality=90)
             buf.seek(0)
             c.drawImage(ImageReader(buf), 0, 0, width=width_pt, height=height_pt)
-            try:
-                data = pytesseract.image_to_data(
-                    img, lang=LANGS, output_type=pytesseract.Output.DICT
-                )
-            except Exception as exc:
-                raise ConversionError(f"OCR failed: {exc}") from exc
+            data = _ocr_image_data(
+                img, f"page {pno + 1} of {len(pages)} of the PDF", timeout
+            )
             text_obj = c.beginText()
             text_obj.setTextRenderMode(3)  # invisible text
             text_obj.setFont("Helvetica", 10)

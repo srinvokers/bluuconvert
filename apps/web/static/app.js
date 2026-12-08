@@ -36,10 +36,10 @@
       featuresTitle:'Why OpenConvert', f1t:'Fast', f1d:'Direct conversion via a focused API — no queues, no accounts.',
       f2t:'Private', f2d:'Files are used only for the conversion you request. Nothing is kept longer than needed.',
       f3t:'Free & open', f3d:'Open-source converter. No watermarks, no file-size paywall in this build.',
-      privacyTitle:'Privacy', privacyBody:'Uploads are sent to the conversion API only to perform the conversion you asked for. Conversion history is stored only in your browser (localStorage) — clear it any time.',
+      privacyTitle:'Privacy', privacyBody:'Uploads are sent to the conversion API only to perform the conversion you asked for. Recent jobs are also listed from the server (job metadata only; files expire after 1 hour). Your own browser history is stored only in your browser (localStorage) — clear it any time.',
       footer:'OpenConvert — open-source file conversion.', noFile:'Choose a file first', noTarget:'Choose an output format first',
       apiOffline:'API is offline — showing supported formats from the built-in list. Conversions will fail until the API is back.',
-      clearHistory:'Clear history', theme:'Toggle theme', language:'Language', removeFile:'Remove file' },
+      clearHistory:'Clear history', refreshHistory:'Refresh', createdAt:'Created', theme:'Toggle theme', language:'Language', removeFile:'Remove file' },
     id: { navConvert:'Konversi', navDashboard:'Riwayat', navFeatures:'Fitur', navPrivacy:'Privasi',
       heroTitle:'Konversi file cepat, gratis, dan privat', heroSub:'Gambar, dokumen, dan spreadsheet — dikonversi lewat API OpenConvert. Tanpa daftar, tanpa watermark.',
       dropTitle:'Seret & letakkan file Anda di sini', dropSub:'atau klik untuk memilih — JPG, PNG, WEBP, PDF, CSV, XLSX, TXT', browse:'Pilih file',
@@ -52,15 +52,16 @@
       featuresTitle:'Mengapa OpenConvert', f1t:'Cepat', f1d:'Konversi langsung lewat API yang fokus — tanpa antre, tanpa akun.',
       f2t:'Privat', f2d:'File hanya dipakai untuk konversi yang Anda minta. Tidak disimpan lebih lama dari yang diperlukan.',
       f3t:'Gratis & terbuka', f3d:'Konverter open-source. Tanpa watermark, tanpa batas ukuran berbayar di build ini.',
-      privacyTitle:'Privasi', privacyBody:'Unggahan hanya dikirim ke API konversi untuk melakukan konversi yang Anda minta. Riwayat konversi hanya tersimpan di browser Anda (localStorage) — hapus kapan saja.',
+      privacyTitle:'Privasi', privacyBody:'Unggahan hanya dikirim ke API konversi untuk melakukan konversi yang Anda minta. Pekerjaan terakhir juga ditampilkan dari server (hanya metadata pekerjaan; file kedaluwarsa setelah 1 jam). Riwayat di browser Anda sendiri hanya tersimpan di browser Anda (localStorage) — hapus kapan saja.',
       footer:'OpenConvert — konversi file open-source.', noFile:'Pilih file terlebih dahulu', noTarget:'Pilih format output terlebih dahulu',
       apiOffline:'API sedang offline — menampilkan format dari daftar bawaan. Konversi akan gagal sampai API kembali.',
-      clearHistory:'Hapus riwayat', theme:'Ganti tema', language:'Bahasa', removeFile:'Hapus file' }
+      clearHistory:'Hapus riwayat', refreshHistory:'Muat ulang', createdAt:'Dibuat', theme:'Ganti tema', language:'Bahasa', removeFile:'Hapus file' }
   };
 
   var lang = 'id', theme = 'light', file = null, target = '', busy = false;
   var backendFormats = [];
   var history = [];
+  var serverJobs = null; // null = API list not loaded / failed -> use localStorage history
   try {
     var l = localStorage.getItem('oc-lang'); if (l === 'id' || l === 'en') lang = l;
     var th = localStorage.getItem('oc-theme'); if (th === 'dark' || th === 'light') theme = th;
@@ -124,25 +125,76 @@
     if (!list.children.length) list.textContent = '—';
   }
 
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtCreated(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    try { return d.toLocaleString(lang === 'id' ? 'id-ID' : 'en-GB'); } catch (e) { return d.toLocaleString(); }
+  }
+  // API job_view uses original_filename/error_message/created_at; local
+  // history entries use filename/error. Accept both shapes.
+  function jobName(job) { return job.original_filename || job.filename || job.id; }
+  function jobError(job) { return job.error_message || job.error || ''; }
+
   function jobCard(job) {
     var done = job.status === 'completed' || job.status === 'done' || job.status === 'success';
     var failed = job.status === 'failed' || job.status === 'error';
     var div = document.createElement('article'); div.className = 'job-card';
     var status = done ? t('done') : failed ? t('failed') : t('processing');
+    var err = jobError(job);
+    var created = fmtCreated(job.created_at);
     div.innerHTML = '<div class="job-head"><strong>' + (job.source_format || '?').toUpperCase() + ' → ' + (job.target_format || '?').toUpperCase() +
       '</strong><span class="badge ' + (done ? 'ok' : failed ? 'bad' : 'wait') + '">' + status + '</span></div>' +
-      '<p class="muted">' + (job.filename || job.id) + '</p>' +
-      (job.error ? '<p class="error-text" role="alert"></p>' : '') +
+      '<p class="muted">' + escapeHtml(jobName(job)) + '</p>' +
+      (created ? '<p class="muted">' + t('createdAt') + ': ' + escapeHtml(created) + '</p>' : '') +
+      (err ? '<p class="error-text" role="alert"></p>' : '') +
       (done ? '<a class="btn btn-primary" href="' + jobDownloadUrl(job) + '" download>' + t('download') + '</a>' : '');
-    if (job.error) div.querySelector('.error-text').textContent = job.error;
+    if (err) div.querySelector('.error-text').textContent = err;
+    if (failed && job.id && String(job.id).indexOf('local-') !== 0) {
+      var retry = document.createElement('button');
+      retry.type = 'button'; retry.className = 'btn'; retry.textContent = t('retry');
+      retry.addEventListener('click', function () { retryJob(job.id, retry); });
+      div.appendChild(retry);
+    }
     return div;
   }
 
   function renderHistory() {
     var list = $('history-list'); list.innerHTML = '';
-    $('history-empty').hidden = history.length > 0;
+    // Prefer the server job list when it loaded; fall back to the
+    // localStorage history when the API list request failed.
+    var items = serverJobs !== null ? serverJobs : history;
+    $('history-empty').hidden = items.length > 0;
     $('clear-history').style.display = history.length ? '' : 'none';
-    history.forEach(function (j) { list.appendChild(jobCard(j)); });
+    items.forEach(function (j) { list.appendChild(jobCard(j)); });
+  }
+
+  // Fetch the server job list (newest first); on failure keep the
+  // localStorage history as fallback instead of breaking the UI.
+  async function fetchServerHistory() {
+    try {
+      var data = await apiReq('/api/v1/conversions?limit=20');
+      serverJobs = Array.isArray(data.jobs) ? data.jobs : [];
+    } catch (e) {
+      serverJobs = null;
+    }
+    renderHistory();
+  }
+
+  async function retryJob(jobId, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      await apiReq('/api/v1/conversions/' + encodeURIComponent(jobId) + '/retry', { method: 'POST' });
+    } catch (e) {
+      // Retry re-runs the conversion and may fail again (e.g. unsupported
+      // pair); the refreshed list below shows the real outcome.
+    }
+    await fetchServerHistory();
   }
 
   function updateTargetOptions() {
@@ -196,7 +248,7 @@
       setProgress(100);
       job = Object.assign({}, job, { filename: file.name, source_format: extOf(file.name), target_format: target });
       history = [job].concat(history.filter(function (x) { return x.id !== job.id; })).slice(0, 20);
-      saveHistory(); renderHistory();
+      saveHistory(); renderHistory(); fetchServerHistory();
       var res = $('result'); res.innerHTML = ''; res.appendChild(jobCard(job));
       var retry = document.createElement('button'); retry.type = 'button'; retry.className = 'btn'; retry.textContent = t('retry');
       retry.addEventListener('click', doConvert); res.appendChild(retry);
@@ -205,7 +257,7 @@
       var msg = e && e.message ? e.message : String(e);
       showError(msg);
       var failed = { id: 'local-' + Date.now(), status: 'failed', error: msg, filename: file.name, source_format: extOf(file.name), target_format: target };
-      history = [failed].concat(history).slice(0, 20); saveHistory(); renderHistory();
+      history = [failed].concat(history).slice(0, 20); saveHistory(); renderHistory(); fetchServerHistory();
       var res2 = $('result'); res2.innerHTML = ''; res2.appendChild(jobCard(failed));
       var retry2 = document.createElement('button'); retry2.type = 'button'; retry2.className = 'btn'; retry2.textContent = t('retry');
       retry2.addEventListener('click', doConvert); res2.appendChild(retry2); res2.hidden = false;
@@ -229,6 +281,7 @@
   $('quality').addEventListener('input', function (e) { $('quality-val').textContent = e.target.value; });
   $('conv-search').addEventListener('input', renderPopular);
   $('clear-history').addEventListener('click', function () { history = []; saveHistory(); renderHistory(); });
+  $('refresh-history').addEventListener('click', fetchServerHistory);
   $('theme-toggle').addEventListener('click', function () { theme = theme === 'dark' ? 'light' : 'dark'; applyTheme(); });
   $('lang-select').addEventListener('change', function (e) { lang = e.target.value; try { localStorage.setItem('oc-lang', lang); } catch (err) {} applyLang(); });
 
@@ -241,6 +294,7 @@
       backendFormats = r.formats.map(function (f) { return typeof f === 'string' ? f.toLowerCase() : (f.extension || f.name || '').toLowerCase(); }).filter(Boolean);
       updateTargetOptions();
     }
+    fetchServerHistory();
   }).catch(function () {
     var el = $('api-status'); el.textContent = t('apiOffline'); el.hidden = false;
   });

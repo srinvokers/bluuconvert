@@ -100,3 +100,24 @@ healthy. Data lives in named volumes (`postgres_data`, `redis_data`,
 - To scale: run more `api` replicas behind a load balancer (stateless
   except for the shared storage volume — use shared/object storage
   before scaling past one host).
+
+## OCR timeout and async execution
+
+- **Per-call OCR timeout:** `OPENCONVERT_OCR_TIMEOUT` (seconds,
+  default 60, clamped to 5–600; invalid, empty or missing values
+  fall back to 60 and never crash startup). The timeout is passed to
+  every `pytesseract` call — one call per page for PDFs, one per
+  image otherwise. A timed-out call fails the job cleanly with
+  `422` and a message like `OCR timed out after 60s on page 2 of 5
+  of the PDF (tune OPENCONVERT_OCR_TIMEOUT)` — no invented text,
+  no hang.
+- **Non-blocking:** `POST /api/v1/conversions` runs the synchronous
+  conversion work (including OCR) via `asyncio.to_thread`, and
+  `POST /api/v1/pdf/ocr` runs `ocr_pdf_to_searchable_pdf` the same
+  way, so the event loop stays responsive for other requests during
+  a long OCR.
+- **Honest limitation:** OCR is CPU-bound, roughly 1–2s per page.
+  The timeout bounds a single Tesseract call, not the whole job —
+  a very large scanned PDF still takes ~1–2s per page of CPU-bound
+  work in total. The threadpool only keeps other requests
+  responsive; it does not make the OCR itself faster.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -74,7 +75,11 @@ async def create_conversion(
     db.create_job(job_id, stored["original_filename"], stored["source_format"],
                   target_format, stored["size_bytes"])
     db.set_file_job(stored["file_id"], job_id)
-    return _run(job_id, stored, target_format, _options(quality, width, height, pages))
+    # _run is synchronous CPU-bound work (incl. OCR); run it in a
+    # threadpool so the event loop stays responsive for other requests.
+    return await asyncio.to_thread(
+        _run, job_id, stored, target_format, _options(quality, width, height, pages)
+    )
 
 
 @router.get("/conversions/{job_id}")
