@@ -11,7 +11,7 @@ retried or deleted.
 ## Components
 
 ```
-apps/web (Next.js 14) ──► apps/api (FastAPI) ──► converters
+apps/web (Next.js 15) ──► apps/api (FastAPI) ──► converters
       ▲                        │                     │
       │ static fallback        │ jobs.db (SQLite)    ├─ Pillow (images)
       │ served at /            │ storage/uploads     ├─ pypdf / pdfplumber (PDF)
