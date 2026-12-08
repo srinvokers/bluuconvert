@@ -3,7 +3,6 @@ watermark, page-numbers, extract-pages, delete-pages, extract-images."""
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Form, HTTPException, UploadFile
@@ -14,6 +13,7 @@ from packages.shared.storage import new_file_id, outputs_dir
 from packages.validators.files import UploadValidationError
 
 from ..services import db
+from ..services.rate_limit import run_in_conversion_slot
 from ..services.uploads import output_download_url, record_output, store_upload
 
 router = APIRouter()
@@ -45,7 +45,9 @@ async def _one_pdf(file: UploadFile) -> dict:
     try:
         stored = await store_upload(file)
     except UploadValidationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=getattr(exc, "status_code", 422), detail=str(exc)
+        ) from exc
     _require_pdf(stored)
     return stored
 
@@ -63,7 +65,9 @@ async def merge(files: list[UploadFile]):
         stored_list.append(await _one_pdf(f))
     out_path = _out_path("pdf")
     try:
-        result = pdf_adapter.merge_pdfs([s["storage_path"] for s in stored_list], out_path)
+        result = await run_in_conversion_slot(
+            pdf_adapter.merge_pdfs, [s["storage_path"] for s in stored_list], out_path
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _finish(None, stored_list[0], out_path, "merged.pdf",
@@ -76,7 +80,9 @@ async def split(file: UploadFile, pages: str = Form("all")):
     ext = "zip" if pages.strip().lower() == "all" else "pdf"
     out_path = _out_path(ext)
     try:
-        result = pdf_adapter.split_pdf(stored["storage_path"], out_path, pages)
+        result = await run_in_conversion_slot(
+            pdf_adapter.split_pdf, stored["storage_path"], out_path, pages
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     mime = "application/zip" if ext == "zip" else "application/pdf"
@@ -89,7 +95,9 @@ async def compress(file: UploadFile):
     stored = await _one_pdf(file)
     out_path = _out_path("pdf")
     try:
-        result = pdf_adapter.compress_pdf(stored["storage_path"], out_path)
+        result = await run_in_conversion_slot(
+            pdf_adapter.compress_pdf, stored["storage_path"], out_path
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _finish(None, stored, out_path, "compressed.pdf",
@@ -101,7 +109,9 @@ async def rotate(file: UploadFile, angle: int = Form(90), pages: str | None = Fo
     stored = await _one_pdf(file)
     out_path = _out_path("pdf")
     try:
-        result = pdf_adapter.rotate_pdf(stored["storage_path"], out_path, angle, pages)
+        result = await run_in_conversion_slot(
+            pdf_adapter.rotate_pdf, stored["storage_path"], out_path, angle, pages
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _finish(None, stored, out_path, "rotated.pdf",
@@ -113,9 +123,9 @@ async def ocr(file: UploadFile):
     stored = await _one_pdf(file)
     out_path = _out_path("pdf")
     try:
-        # OCR is synchronous CPU-bound work; run it in a threadpool so
-        # the event loop stays responsive for other requests.
-        result = await asyncio.to_thread(
+        # OCR is synchronous CPU-bound work; run it in a threadpool
+        # holding a conversion slot so the event loop stays responsive.
+        result = await run_in_conversion_slot(
             ocr_adapter.ocr_pdf_to_searchable_pdf, stored["storage_path"], out_path
         )
     except ConversionNotSupported as exc:
@@ -130,7 +140,9 @@ async def ocr(file: UploadFile):
 async def extract_text(file: UploadFile):
     stored = await _one_pdf(file)
     try:
-        text = pdf_adapter.extract_text(stored["storage_path"])
+        text = await run_in_conversion_slot(
+            pdf_adapter.extract_text, stored["storage_path"]
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"text": text, "chars": len(text), "source_filename": stored["original_filename"]}
@@ -146,8 +158,9 @@ async def watermark(
     stored = await _one_pdf(file)
     out_path = _out_path("pdf")
     try:
-        result = pdf_adapter.watermark_pdf(
-            stored["storage_path"], out_path, text, opacity, position
+        result = await run_in_conversion_slot(
+            pdf_adapter.watermark_pdf,
+            stored["storage_path"], out_path, text, opacity, position,
         )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -160,7 +173,9 @@ async def page_numbers(file: UploadFile, format: str = Form("Page N of M")):
     stored = await _one_pdf(file)
     out_path = _out_path("pdf")
     try:
-        result = pdf_adapter.stamp_page_numbers(stored["storage_path"], out_path, format)
+        result = await run_in_conversion_slot(
+            pdf_adapter.stamp_page_numbers, stored["storage_path"], out_path, format
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _finish(None, stored, out_path, "numbered.pdf",
@@ -172,7 +187,9 @@ async def extract_pages(file: UploadFile, pages: str = Form(...)):
     stored = await _one_pdf(file)
     out_path = _out_path("pdf")
     try:
-        result = pdf_adapter.extract_pages_pdf(stored["storage_path"], out_path, pages)
+        result = await run_in_conversion_slot(
+            pdf_adapter.extract_pages_pdf, stored["storage_path"], out_path, pages
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _finish(None, stored, out_path, "extracted.pdf",
@@ -184,7 +201,9 @@ async def delete_pages(file: UploadFile, pages: str = Form(...)):
     stored = await _one_pdf(file)
     out_path = _out_path("pdf")
     try:
-        result = pdf_adapter.delete_pages(stored["storage_path"], out_path, pages)
+        result = await run_in_conversion_slot(
+            pdf_adapter.delete_pages, stored["storage_path"], out_path, pages
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _finish(None, stored, out_path, "deleted.pdf",
@@ -196,7 +215,9 @@ async def extract_images(file: UploadFile):
     stored = await _one_pdf(file)
     out_path = _out_path("zip")
     try:
-        result = pdf_adapter.extract_images(stored["storage_path"], out_path)
+        result = await run_in_conversion_slot(
+            pdf_adapter.extract_images, stored["storage_path"], out_path
+        )
     except ConversionError as exc:
         if str(exc) == pdf_adapter.NO_IMAGES_MESSAGE:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

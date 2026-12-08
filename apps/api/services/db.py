@@ -150,6 +150,42 @@ def delete_files_for_job(job_id: str) -> None:
         conn.execute("DELETE FROM conversion_files WHERE job_id=?", (job_id,))
 
 
+def purge_expired_rows(now: str | None = None) -> dict:
+    """Delete expired jobs and their file rows (M3).
+
+    Jobs carry ``expires_at`` (created + 1h); file rows linked to an
+    expired job go with it. Standalone uploads (``job_id IS NULL``,
+    e.g. ``POST /files/upload`` with no conversion) have no expiry
+    column, so they expire on age instead. Returns counts. The
+    storage files themselves are removed by the cleanup worker's
+    ``purge_expired`` — the periodic task in ``apps/api/main.py``
+    runs both together.
+    """
+    now = now or _utcnow()
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    with _connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM conversion_files WHERE job_id IN "
+            "(SELECT id FROM conversion_jobs WHERE expires_at < ?)",
+            (now,),
+        )
+        files_for_expired_jobs = cur.rowcount
+        cur = conn.execute(
+            "DELETE FROM conversion_jobs WHERE expires_at < ?", (now,)
+        )
+        jobs = cur.rowcount
+        cur = conn.execute(
+            "DELETE FROM conversion_files WHERE job_id IS NULL AND created_at < ?",
+            (cutoff,),
+        )
+        orphan_files = cur.rowcount
+    return {
+        "jobs": jobs,
+        "files_for_expired_jobs": files_for_expired_jobs,
+        "orphan_files": orphan_files,
+    }
+
+
 VALID_STATUSES = ("pending", "processing", "completed", "failed")
 
 

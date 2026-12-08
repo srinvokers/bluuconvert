@@ -44,5 +44,10 @@ def internal_path(directory: Path, file_id: str, ext: str) -> Path:
 
 
 def safe_basename(filename: str) -> str:
-    """Strip directories / traversal from a user-supplied filename for display."""
-    return Path(filename).name.replace("\x00", "")[:255] or "file"
+    """Strip directories / traversal from a user-supplied filename for display.
+
+    ``Path.name`` does not split on backslash on POSIX, so normalise
+    Windows separators to ``/`` first (``"..\\\\windows\\\\x.exe"``
+    becomes ``"x.exe"``).
+    """
+    return Path(filename.replace("\\", "/")).name.replace("\x00", "")[:255] or "file"

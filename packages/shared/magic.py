@@ -53,11 +53,16 @@ def _is_webp(data: bytes) -> bool:
 
 
 def _is_text(data: bytes) -> bool:
-    """Heuristic: decodes as UTF-8 and contains no NUL bytes."""
-    if b"\x00" in data[:4096]:
+    """Heuristic: decodes as UTF-8 and contains no NUL bytes.
+
+    The NUL check runs over the whole payload, not just the first
+    4 KB — a binary blob with a NUL past the header is not text
+    (M2). Uploads are capped at 25 MB, so the full scan stays cheap.
+    """
+    if b"\x00" in data:
         return False
     try:
-        data[:8192].decode("utf-8")
+        data.decode("utf-8")
     except UnicodeDecodeError:
         return False
     return True

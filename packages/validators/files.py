@@ -13,6 +13,14 @@ from packages.shared.magic import (
 class UploadValidationError(ValueError):
     """Raised when an upload fails validation; message is safe to return."""
 
+    status_code = 422
+
+
+class UploadTooLargeError(UploadValidationError):
+    """Upload exceeds the size limit; maps to HTTP 413 (see L2)."""
+
+    status_code = 413
+
 
 def validate_upload(filename: str, data: bytes, content_type: str | None = None) -> dict:
     """Validate one uploaded file.
@@ -25,7 +33,7 @@ def validate_upload(filename: str, data: bytes, content_type: str | None = None)
     if not filename or not data:
         raise UploadValidationError("empty file")
     if len(data) > MAX_UPLOAD_BYTES:
-        raise UploadValidationError(
+        raise UploadTooLargeError(
             f"file exceeds 25 MB limit ({len(data)} bytes)"
         )
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""

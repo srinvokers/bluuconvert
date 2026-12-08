@@ -7,7 +7,7 @@
 # the Python venv + SQLite instead (see README.md).
 #
 # Usage on a Docker host:
-#   cp .env.example .env   # then fill in SECRET_KEY and passwords
+#   cp .env.example .env   # then fill in passwords
 #   docker compose up --build -d
 #   API:  http://localhost:8000   Web: http://localhost:3000
 
@@ -17,7 +17,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-openconvert}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       POSTGRES_DB: ${POSTGRES_DB:-openconvert}
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -64,13 +64,12 @@ services:
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://openconvert:change-me@postgres:5432/openconvert}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://openconvert:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/openconvert}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       GOTENBERG_URL: ${GOTENBERG_URL:-http://gotenberg:3000}
       STORAGE_PATH: ${STORAGE_PATH:-/app/storage}
       MAX_FILE_MB: ${MAX_FILE_MB:-25}
       RETENTION_HOURS: ${RETENTION_HOURS:-1}
-      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}
     volumes:
       - storage_data:/app/storage
     ports:

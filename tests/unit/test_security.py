@@ -39,9 +39,9 @@ def test_safe_basename_strips_traversal():
     assert safe_basename("/etc/passwd") == "passwd"
     assert safe_basename("a/../../b.jpg") == "b.jpg"
     assert safe_basename("report (1).pdf") == "report (1).pdf"
-    # POSIX Path.name does not split on backslash; the property that
-    # matters is that no "/" survives and the name can never escape
-    # the storage dir (internal_path never uses user-supplied names).
+    # Backslashes are normalised to "/" first, so a Windows-style
+    # traversal is stripped the same way (L5).
+    assert safe_basename("..\\windows\\x.exe") == "x.exe"
     assert "/" not in safe_basename("..\\windows\\x.exe")
 
 

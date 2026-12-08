@@ -13,6 +13,7 @@ from packages.shared.storage import new_file_id, outputs_dir
 from packages.validators.files import UploadValidationError
 
 from ..services import db
+from ..services.rate_limit import run_in_conversion_slot
 from ..services.uploads import output_download_url, record_output, store_upload
 
 router = APIRouter()
@@ -21,11 +22,33 @@ IMAGE_SOURCES = {"jpg", "png", "webp", "gif", "bmp"}
 IMAGE_TARGETS = {"jpg", "png", "webp"}
 
 
+def _validate_dims(width: int | None, height: int | None) -> None:
+    """Reject non-positive / over-limit resize dims early (C1).
+
+    The adapter re-validates the computed target size; this check
+    fails fast before the upload is stored.
+    """
+    for name, value in (("width", width), ("height", height)):
+        if value is None:
+            continue
+        if value <= 0:
+            raise HTTPException(
+                status_code=422, detail=f"{name} must be positive, got {value}"
+            )
+        if value > image_adapter.MAX_RESIZE_SIDE_PX:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{name} exceeds the {image_adapter.MAX_RESIZE_SIDE_PX} px limit",
+            )
+
+
 async def _one_image(file: UploadFile) -> dict:
     try:
         stored = await store_upload(file)
     except UploadValidationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=getattr(exc, "status_code", 422), detail=str(exc)
+        ) from exc
     if stored["source_format"] not in IMAGE_SOURCES:
         raise HTTPException(
             status_code=422,
@@ -64,9 +87,13 @@ async def convert_image(
     if target_format not in IMAGE_TARGETS and target_format != "pdf":
         raise HTTPException(
             status_code=422, detail=f"unsupported image target: {target_format}")
+    _validate_dims(width, height)
     out_path = outputs_dir() / f"{new_file_id()}.{target_format}"
     try:
-        result = image_adapter.convert(
+        # Sync Pillow work runs in a threadpool holding a conversion
+        # slot, so it never blocks the event loop (C1/H2).
+        result = await run_in_conversion_slot(
+            image_adapter.convert,
             stored["storage_path"], out_path,
             ConversionOptions(quality=quality, width=width, height=height),
         )
@@ -84,11 +111,14 @@ async def resize_image(
 ):
     if not width and not height:
         raise HTTPException(status_code=422, detail="provide width and/or height")
+    _validate_dims(width, height)
     stored = await _one_image(file)
     fmt = stored["source_format"]
     out_path = outputs_dir() / f"{new_file_id()}.{fmt}"
     try:
-        result = image_adapter.resize(stored["storage_path"], out_path, width, height)
+        result = await run_in_conversion_slot(
+            image_adapter.resize, stored["storage_path"], out_path, width, height
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     stem = Path(stored["original_filename"]).stem or "image"
@@ -101,7 +131,9 @@ async def compress_image(file: UploadFile, quality: int = Form(70)):
     fmt = stored["source_format"]
     out_path = outputs_dir() / f"{new_file_id()}.{fmt}"
     try:
-        result = image_adapter.compress(stored["storage_path"], out_path, quality)
+        result = await run_in_conversion_slot(
+            image_adapter.compress, stored["storage_path"], out_path, quality
+        )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     stem = Path(stored["original_filename"]).stem or "image"

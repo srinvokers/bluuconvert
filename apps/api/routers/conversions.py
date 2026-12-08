@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,9 +15,12 @@ from packages.shared.storage import new_file_id, outputs_dir
 from packages.validators.files import UploadValidationError
 
 from ..services import db
+from ..services.rate_limit import CONVERSION_SEMAPHORE
 from ..services.uploads import job_view, output_download_url, record_output, store_upload
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 
 def _utcnow() -> str:
@@ -44,8 +48,13 @@ def _run(job_id: str, stored: dict, target_format: str, options: ConversionOptio
         db.update_job(job_id, status="failed", error_message=str(exc), completed_at=_utcnow())
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - surface as failed job
-        db.update_job(job_id, status="failed", error_message=str(exc), completed_at=_utcnow())
-        raise HTTPException(status_code=500, detail=f"conversion failed: {exc}") from exc
+        # Unexpected library failure: the exception string can contain
+        # temp paths / subprocess stderr, so log it server-side and
+        # return only a generic message to the client (M6).
+        logger.exception("conversion failed for job %s", job_id)
+        db.update_job(job_id, status="failed", error_message="conversion failed",
+                      completed_at=_utcnow())
+        raise HTTPException(status_code=500, detail="conversion failed") from exc
     out_path = Path(result.output_path)
     record_output(out_path.stem, job_id, out_path, result.output_filename, result.mime_type)
     db.update_job(job_id, status="completed", engine=result.engine, completed_at=_utcnow())
@@ -70,16 +79,20 @@ async def create_conversion(
     try:
         stored = await store_upload(file)
     except UploadValidationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=getattr(exc, "status_code", 422), detail=str(exc)
+        ) from exc
     job_id = new_file_id()
     db.create_job(job_id, stored["original_filename"], stored["source_format"],
                   target_format, stored["size_bytes"])
     db.set_file_job(stored["file_id"], job_id)
     # _run is synchronous CPU-bound work (incl. OCR); run it in a
-    # threadpool so the event loop stays responsive for other requests.
-    return await asyncio.to_thread(
-        _run, job_id, stored, target_format, _options(quality, width, height, pages)
-    )
+    # threadpool holding a conversion slot so the event loop stays
+    # responsive and at most 4 conversions run at once (H2).
+    async with CONVERSION_SEMAPHORE:
+        return await asyncio.to_thread(
+            _run, job_id, stored, target_format, _options(quality, width, height, pages)
+        )
 
 
 @router.get("/conversions/{job_id}")

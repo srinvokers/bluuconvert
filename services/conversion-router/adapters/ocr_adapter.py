@@ -34,6 +34,7 @@ from conversion_types.types import (
     ConversionNotSupported,
     ConversionOptions,
 )
+from packages.shared.image_limits import check_image_dimensions
 
 OCR_MESSAGE = (
     "OCR requires Tesseract, which is not installed in this VM. "
@@ -43,6 +44,10 @@ OCR_MESSAGE = (
 LANGS = "ind+eng"
 # 300 dpi rendering gives Tesseract clean glyphs for scanned pages.
 OCR_DPI = 300
+
+# Rendering + OCR is ~1-2 s/page and each page is a full 300 dpi
+# raster; cap it so one PDF cannot monopolise the worker (H4).
+MAX_OCR_PDF_PAGES = 100
 
 # Per-call Tesseract timeout (seconds). Overridable with the
 # OPENCONVERT_OCR_TIMEOUT env var; see ocr_timeout_seconds().
@@ -148,9 +153,20 @@ def _ocr_image_data(img: Image.Image, what: str, timeout: int) -> dict:
 
 
 def _load_image(input_path: Path) -> Image.Image:
+    """Open an image for OCR, rejecting bomb-like dimensions first.
+
+    The header is parsed by ``Image.open``; the dimension check runs
+    before ``load()`` decodes pixels, and a DecompressionBombError
+    becomes a 422 ConversionError, not a 500.
+    """
     try:
         img = Image.open(input_path)
+        check_image_dimensions(img)
         img.load()
+    except ConversionError:
+        raise
+    except Image.DecompressionBombError as exc:
+        raise ConversionError(f"image exceeds the size limit: {exc}") from exc
     except Exception as exc:
         raise ConversionError(f"could not open image for OCR: {exc}") from exc
     if img.mode not in ("RGB", "L"):
@@ -173,6 +189,11 @@ def _render_pdf_pages(input_path: Path, options: ConversionOptions) -> list[Imag
         raise ConversionError(f"could not open PDF for OCR: {exc}") from exc
     if len(pdf) == 0:
         raise ConversionError("PDF has no pages to OCR")
+    if len(pdf) > MAX_OCR_PDF_PAGES:
+        raise ConversionError(
+            f"PDF has {len(pdf)} pages, over the {MAX_OCR_PDF_PAGES}-page "
+            "limit for OCR"
+        )
     pages = []
     try:
         scale = OCR_DPI / 72.0

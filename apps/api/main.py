@@ -12,11 +12,15 @@ Notes:
   services/conversion-router/adapters/office_adapter.py); OCR runs
   Tesseract 5.3.4 via pytesseract (see ocr_adapter.py).
 - Uploaded files are stored under randomised uuid names; temp files
-  older than 1h are purged on startup (workers/cleanup-worker).
+  older than 1h are purged on startup and every ~15 min by an
+  in-process background task (files on disk AND their job/file DB
+  rows — see workers/cleanup-worker and apps/api/services/db.py).
 """
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import sys
 from pathlib import Path
 
@@ -39,8 +43,15 @@ from apps.api.routers import conversions, files, health, images, pdf_ops  # noqa
 from apps.api.routers import batch  # noqa: E402
 from apps.api.routers import jobs  # noqa: E402
 from apps.api.services import db  # noqa: E402
+from apps.api.services import rate_limit  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 VERSION = "0.1.0"
+
+# How often the background purge runs (M3).
+PURGE_INTERVAL_SECONDS = 15 * 60
+_purge_task: asyncio.Task | None = None
 
 
 class SecureHeadersMiddleware(BaseHTTPMiddleware):
@@ -49,11 +60,66 @@ class SecureHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
+        # Restrictive same-origin CSP. The bundled frontend ships one
+        # small inline theme script (apps/web/static/index.html), so
+        # script/style 'unsafe-inline' is needed until that moves to
+        # an external file; everything else is same-origin only.
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "font-src 'self'; connect-src 'self'; object-src 'none'; "
+            "base-uri 'self'; frame-ancestors 'none'"
+        )
+        # Only meaningful behind HTTPS; harmless on plain HTTP.
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=31536000; includeSubDomains"
+        )
+        response.headers["Permissions-Policy"] = (
+            "camera=(), microphone=(), geolocation=()"
+        )
         return response
+
+
+def _load_cleanup_worker():
+    """Load workers/cleanup-worker/worker.py (hyphenated dir)."""
+    try:
+        from workers.cleanup_worker import worker as _cw  # type: ignore
+    except ImportError:
+        # workers/ dirs are hyphenated; load by file path instead.
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "cleanup_worker", ROOT / "workers" / "cleanup-worker" / "worker.py"
+        )
+        _cw = importlib.util.module_from_spec(spec)  # type: ignore
+        spec.loader.exec_module(_cw)  # type: ignore
+    return _cw
+
+
+def _purge_once() -> dict:
+    """One purge pass: expired files on disk + expired DB rows (M3)."""
+    _cw = _load_cleanup_worker()
+    files_result = _cw.purge_expired(ROOT / "storage")
+    db_result = db.purge_expired_rows()
+    return {"files": files_result, "db": db_result}
+
+
+async def _purge_loop() -> None:
+    """Background purge every ~15 min until shutdown."""
+    while True:
+        await asyncio.sleep(PURGE_INTERVAL_SECONDS)
+        try:
+            result = await asyncio.to_thread(_purge_once)
+            logger.info("periodic purge: %s", result)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("periodic purge failed")
 
 
 app = FastAPI(title="OpenConvert API", version=VERSION)
 app.add_middleware(SecureHeadersMiddleware)
+app.add_middleware(rate_limit.UploadRateLimitMiddleware)
 
 app.include_router(health.router, prefix="/api/v1", tags=["meta"])
 app.include_router(files.router, prefix="/api/v1", tags=["files"])
@@ -68,18 +134,23 @@ app.include_router(jobs.router, prefix="/api/v1", tags=["jobs"])
 def startup() -> None:
     db.init_db()
     # Purge uploads/outputs older than 1h left by earlier runs.
-    try:
-        from workers.cleanup_worker import worker as _cw  # type: ignore
-    except ImportError:
-        # workers/ dirs are hyphenated; load by file path instead.
-        import importlib.util
+    _purge_once()
 
-        spec = importlib.util.spec_from_file_location(
-            "cleanup_worker", ROOT / "workers" / "cleanup-worker" / "worker.py"
-        )
-        _cw = importlib.util.module_from_spec(spec)  # type: ignore
-        spec.loader.exec_module(_cw)  # type: ignore
-    _cw.purge_expired(ROOT / "storage")
+
+@app.on_event("startup")
+async def startup_periodic_purge() -> None:
+    global _purge_task
+    _purge_task = asyncio.create_task(_purge_loop())
+
+
+@app.on_event("shutdown")
+async def shutdown_periodic_purge() -> None:
+    if _purge_task is not None:
+        _purge_task.cancel()
+        try:
+            await _purge_task
+        except asyncio.CancelledError:
+            pass
 
 
 @app.get("/api")

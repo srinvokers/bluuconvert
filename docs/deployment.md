@@ -62,7 +62,8 @@ On any machine with Docker Compose v2:
 
 ```bash
 cp .env.example .env
-# Edit .env: set SECRET_KEY (openssl rand -hex 32) and POSTGRES_PASSWORD
+# Edit .env: set POSTGRES_PASSWORD (DATABASE_URL derives from it
+# automatically unless you override it explicitly)
 docker compose up --build -d
 docker compose ps            # all services healthy
 docker compose logs -f api
@@ -121,3 +122,46 @@ healthy. Data lives in named volumes (`postgres_data`, `redis_data`,
   a very large scanned PDF still takes ~1–2s per page of CPU-bound
   work in total. The threadpool only keeps other requests
   responsive; it does not make the OCR itself faster.
+
+## Load test (Phase 5, 2026-12-09)
+
+Reproducible script: `scripts/load_test.py`
+(`.venv/bin/python scripts/load_test.py --base-url
+http://127.0.0.1:8004 --concurrency 10 --jobs 50 --api-pid <pid>`).
+Mixed jobs, 50 requests, 10 per kind (jpg→png, pdf→txt,
+docx→pdf, pdf→txt-ocr, batch of 3 → txt), on the 4-core VM.
+Idle baselines (sequential): jpg→png 0.40 s, pdf→txt 0.33 s,
+docx→pdf 3.04 s, pdf→txt-ocr 1.59 s.
+
+| | Concurrency 10 | Concurrency 25 |
+| --- | --- | --- |
+| Wall / throughput | 157.6 s / 0.32 req/s | 152.8 s / 0.33 req/s |
+| Success / failures | 41 / 9 | 40 / 10 |
+| jpg→png p50 / p95 | 9.98 / 11.61 s | 39.26 / 55.12 s |
+| pdf→txt p50 / p95 | 6.21 / 11.88 s | 43.51 / 49.81 s |
+| docx→pdf p50 / p95 | 41.69 / 49.10 s | 75.00 / 87.30 s |
+| pdf→txt-ocr p50 / p95 | 50.39 s (9 fail) | 102.31 / 104.77 s (7 fail) |
+| API peak RSS | 492 MiB | 530 MiB |
+| /health under load p50 / p95 | 0.48 / 3.55 s (idle 0.03 s) | 0.40 / 2.12 s |
+
+OCR failures are the 60 s per-call timeout (`OPENCONVERT_OCR_TIMEOUT`);
+at C25 there were also 2× HTTP 500 from `sqlite3.OperationalError:
+database is locked` on `update_job`.
+
+**Bottleneck:** CPU saturation + the 8-thread `asyncio.to_thread`
+executor. Throughput is flat (0.32 → 0.33 req/s) from C10 to C25 —
+the system is saturated and extra concurrency only adds queueing
+latency. OCR is the worst scaler (head-of-line blocking: a timed-out
+OCR still occupies a thread for 60 s+), LibreOffice is second (one
+full `soffice --headless` spawn per conversion). SQLite without WAL
+contends under concurrent writers.
+
+**Recommendation: max 4 concurrent conversions on this 4-core VM
+(one per core), at most 2 concurrent heavy-engine jobs (OCR or
+LibreOffice) at a time.** The Phase 5 rate limiter caps
+concurrent conversions at 4 (see `docs/security.md` §7).
+
+**Follow-ups (not done):** enable SQLite WAL + longer
+`busy_timeout`; give heavy engines their own bounded semaphore so
+one OCR timeout can't stall Pillow/PDF jobs; make `/health`
+`async def` so health checks stay truthful under load.

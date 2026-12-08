@@ -6,11 +6,40 @@ from pathlib import Path
 
 from fastapi import UploadFile
 
-from packages.shared.magic import MIME_TYPES
+from packages.shared.magic import MAX_UPLOAD_BYTES, MIME_TYPES
 from packages.shared.storage import internal_path, new_file_id, safe_basename, uploads_dir
-from packages.validators.files import UploadValidationError, validate_upload
+from packages.validators.files import (
+    UploadTooLargeError,
+    UploadValidationError,
+    validate_upload,
+)
 
 from . import db
+
+_READ_CHUNK_BYTES = 1024 * 1024  # 1 MB
+
+
+async def _read_upload_limited(file: UploadFile) -> bytes:
+    """Stream an upload in chunks, aborting just past the size limit.
+
+    The body is never read fully into RAM: reading stops as soon as
+    the accumulated size passes 25 MB, so a multi-GB body is
+    rejected without buffering it all (H5). Raises UploadTooLargeError
+    (HTTP 413).
+    """
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_UPLOAD_BYTES:
+            raise UploadTooLargeError(
+                f"file exceeds 25 MB limit ({total} bytes and counting)"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 async def store_upload(file: UploadFile) -> dict:
@@ -19,7 +48,7 @@ async def store_upload(file: UploadFile) -> dict:
     Returns {"file_id", "original_filename", "size_bytes", "mime_type",
     "source_format", "storage_path"}. Raises UploadValidationError.
     """
-    data = await file.read()
+    data = await _read_upload_limited(file)
     info = validate_upload(file.filename or "file", data, file.content_type)
     file_id = new_file_id()
     ext = info["source_format"]

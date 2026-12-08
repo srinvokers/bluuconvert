@@ -3,7 +3,7 @@
 Status legend:
 
 - **Verified** — exercised by a test in `tests/` that ran and passed in
-  this VM on 2026-12-08 (full suite: **144 passed, 0 failed**,
+  this VM on 2026-12-09 (full suite: **172 passed, 0 failed**,
   `.venv/bin/python -m pytest tests/ -q`).
 - **Supported — not test-verified** — present in the backend's format
   registry (`packages/conversion-types/registry.py`, 27 pairs total)

@@ -19,7 +19,9 @@ async def upload(file: UploadFile):
     try:
         stored = await store_upload(file)
     except UploadValidationError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=getattr(exc, "status_code", 422), detail=str(exc)
+        ) from exc
     return {
         "file_id": stored["file_id"],
         "original_filename": stored["original_filename"],

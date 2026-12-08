@@ -22,6 +22,7 @@ otherwise 422) with the same per-file ``results`` list in the body.
 from __future__ import annotations
 
 import asyncio
+import logging
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,9 +36,16 @@ from packages.shared.storage import new_file_id, outputs_dir
 from packages.validators.files import UploadValidationError
 
 from ..services import db
+from ..services.rate_limit import CONVERSION_SEMAPHORE
 from ..services.uploads import job_view, output_download_url, record_output, store_upload
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
+
+# At most 10 files per batch (H2): an unbounded batch is an unbounded
+# pile of concurrent conversions and stored uploads.
+MAX_BATCH_FILES = 10
 
 
 def _utcnow() -> str:
@@ -66,6 +74,31 @@ def _fail_job(job_id: str, error_message: str) -> None:
                   completed_at=_utcnow())
 
 
+def _upload_size(upload: UploadFile) -> int:
+    """Best-effort uploaded size in bytes without reading the body.
+
+    Seeks the spool to the end and back; 0 when that is unavailable
+    (the stored size is authoritative once validation succeeds).
+    """
+    try:
+        f = upload.file
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(0)
+        return size
+    except Exception:
+        return 0
+
+
+async def _convert_one_limited(job_id: str, stored: dict, target_format: str,
+                               options: ConversionOptions) -> dict:
+    """Run one batch conversion in a threadpool, holding a slot (H2)."""
+    async with CONVERSION_SEMAPHORE:
+        return await asyncio.to_thread(
+            _convert_one, job_id, stored, target_format, options
+        )
+
+
 def _convert_one(job_id: str, stored: dict, target_format: str,
                  options: ConversionOptions) -> dict:
     """Convert one stored file (runs in a threadpool thread).
@@ -87,9 +120,13 @@ def _convert_one(job_id: str, stored: dict, target_format: str,
         _fail_job(job_id, str(exc))
         return {"job_id": job_id, "status": "failed", "error": str(exc)}
     except Exception as exc:  # noqa: BLE001 - record, don't abort the batch
-        _fail_job(job_id, str(exc))
+        # Unexpected library failure: the exception string can contain
+        # temp paths / subprocess stderr, so log it server-side and
+        # report only a generic message to the client (M6).
+        logger.exception("batch conversion failed for job %s", job_id)
+        _fail_job(job_id, "conversion failed")
         return {"job_id": job_id, "status": "failed",
-                "error": f"conversion failed: {exc}"}
+                "error": "conversion failed"}
     out_path = Path(result.output_path)
     record_output(out_path.stem, job_id, out_path, result.output_filename,
                   result.mime_type)
@@ -160,6 +197,11 @@ async def create_batch_conversion(
 ):
     if not files:
         raise HTTPException(status_code=422, detail="at least one file is required")
+    if len(files) > MAX_BATCH_FILES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"batch is limited to {MAX_BATCH_FILES} files, got {len(files)}",
+        )
     target_format = target_format.lower().strip()
     if target_format == "jpeg":
         target_format = "jpg"
@@ -168,19 +210,18 @@ async def create_batch_conversion(
     # Stage 1 — validate + store every file with the same checks as a
     # single upload. A validation failure still gets a failed job row
     # (claimed extension as source format; the file was never stored).
-    # Bytes are read once here for the job size, then rewound so
-    # store_upload() sees the full content.
+    # The upload size is read from the spool (seek/tell), never by
+    # buffering the whole body into RAM (H5).
     staged: list[dict] = []
     for upload in files:
         original = upload.filename or "file"
-        data = await upload.read()
-        await upload.seek(0)
+        size = _upload_size(upload)
         job_id = new_file_id()
         try:
             stored = await store_upload(upload)
         except UploadValidationError as exc:
             db.create_job(job_id, original, _claimed_format(original),
-                          target_format, len(data))
+                          target_format, size)
             _fail_job(job_id, str(exc))
             staged.append({
                 "original_filename": original, "job_id": job_id,
@@ -196,13 +237,13 @@ async def create_batch_conversion(
             "job_id": job_id, "stored": stored,
         })
 
-    # Stage 2 — convert the stored files concurrently in a threadpool.
-    # Each conversion records its own outcome; one failure never
-    # aborts the rest.
+    # Stage 2 — convert the stored files concurrently in a threadpool,
+    # capped at MAX_CONCURRENT_CONVERSIONS at once (H2). Each
+    # conversion records its own outcome; one failure never aborts
+    # the rest.
     to_convert = [s for s in staged if "stored" in s]
     converted = await asyncio.gather(*(
-        asyncio.to_thread(_convert_one, s["job_id"], s["stored"],
-                          target_format, options)
+        _convert_one_limited(s["job_id"], s["stored"], target_format, options)
         for s in to_convert
     ))
     by_job = {c["job_id"]: c for c in converted}

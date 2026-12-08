@@ -31,6 +31,20 @@ BEST_EFFORT_WARNING = (
     "before relying on it."
 )
 
+# Page caps (H4): rendering a page is expensive (~a full raster at the
+# requested DPI), text extraction is cheap. Rendering/OCR paths cap at
+# 100 pages; text/manipulation paths cap at 1000. Over the cap is a
+# 422 ConversionError, never a silent partial result.
+MAX_RENDER_PDF_PAGES = 100
+MAX_TEXT_PDF_PAGES = 1000
+
+
+def _check_page_count(total: int, limit: int, what: str) -> None:
+    if total > limit:
+        raise ConversionError(
+            f"PDF has {total} pages, over the {limit}-page limit for {what}"
+        )
+
 
 def can_handle(source: str, target: str) -> bool:
     return source == "pdf" and target in {
@@ -47,12 +61,18 @@ def parse_pages(pages: str | None, total: int) -> list[int]:
         part = part.strip()
         if "-" in part:
             a, b = part.split("-", 1)
-            start, end = int(a), int(b)
+            try:
+                start, end = int(a), int(b)
+            except ValueError:
+                raise ConversionError(f"invalid page range: {part!r}") from None
             if start < 1 or end > total or start > end:
                 raise ConversionError(f"page range {part!r} out of bounds (1-{total})")
             out.extend(range(start - 1, end))
         else:
-            n = int(part)
+            try:
+                n = int(part)
+            except ValueError:
+                raise ConversionError(f"invalid page number: {part!r}") from None
             if n < 1 or n > total:
                 raise ConversionError(f"page {n} out of bounds (1-{total})")
             out.append(n - 1)
@@ -68,6 +88,7 @@ def _reader(input_path: Path) -> PdfReader:
 
 def extract_text(input_path: str | Path) -> str:
     reader = _reader(Path(input_path))
+    _check_page_count(len(reader.pages), MAX_TEXT_PDF_PAGES, "text extraction")
     parts = []
     for i, page in enumerate(reader.pages):
         try:
@@ -109,6 +130,7 @@ def _render_pages(input_path: Path, output_path: Path, target: str, options: Con
         raise ConversionError(f"could not open PDF for rendering: {exc}") from exc
     total = len(pdf)
     pages = parse_pages(options.pages, total)
+    _check_page_count(len(pages), MAX_RENDER_PDF_PAGES, "rendering")
     scale = max(options.dpi, 1) / 72.0
     fmt = "PNG" if target == "png" else "JPEG"
     if len(pages) == 1:
@@ -136,6 +158,7 @@ def _render_pages(input_path: Path, output_path: Path, target: str, options: Con
 
 def _page_texts(input_path: Path) -> list[str]:
     reader = _reader(input_path)
+    _check_page_count(len(reader.pages), MAX_TEXT_PDF_PAGES, "text extraction")
     texts = []
     for page in reader.pages:
         try:
@@ -236,6 +259,7 @@ def _to_xlsx(input_path: Path, output_path: Path) -> dict:
     tables_found = 0
     try:
         with pdfplumber.open(str(input_path)) as pdf:
+            _check_page_count(len(pdf.pages), MAX_TEXT_PDF_PAGES, "table extraction")
             for pno, page in enumerate(pdf.pages):
                 tables = page.extract_tables() or []
                 for tno, table in enumerate(tables):
@@ -301,6 +325,7 @@ def _to_csv(input_path: Path, output_path: Path) -> dict:
         writer = csv.writer(fh)
         try:
             with pdfplumber.open(str(input_path)) as pdf:
+                _check_page_count(len(pdf.pages), MAX_TEXT_PDF_PAGES, "table extraction")
                 for page in pdf.pages:
                     for table in page.extract_tables() or []:
                         for row in table:
@@ -329,6 +354,7 @@ def merge_pdfs(input_paths: list[str | Path], output_path: str | Path) -> dict:
         for page in reader.pages:
             writer.add_page(page)
             total += 1
+    _check_page_count(total, MAX_TEXT_PDF_PAGES, "merge")
     with open(output_path, "wb") as fh:
         writer.write(fh)
     return {"warning": None, "extra": {"pages": total, "files": len(input_paths)}}
@@ -338,6 +364,7 @@ def split_pdf(input_path: str | Path, output_path: str | Path, pages: str | None
     input_path, output_path = Path(input_path), Path(output_path)
     reader = _reader(input_path)
     total = len(reader.pages)
+    _check_page_count(total, MAX_TEXT_PDF_PAGES, "split")
     wanted = parse_pages(pages, total)
     if pages and pages.strip().lower() == "all":
         with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -359,6 +386,7 @@ def split_pdf(input_path: str | Path, output_path: str | Path, pages: str | None
 def compress_pdf(input_path: str | Path, output_path: str | Path) -> dict:
     input_path, output_path = Path(input_path), Path(output_path)
     reader = _reader(input_path)
+    _check_page_count(len(reader.pages), MAX_TEXT_PDF_PAGES, "compress")
     writer = PdfWriter()
     for page in reader.pages:
         try:
@@ -388,6 +416,7 @@ def rotate_pdf(input_path: str | Path, output_path: str | Path, angle: int, page
         raise ConversionError("rotation angle must be a multiple of 90")
     reader = _reader(input_path)
     total = len(reader.pages)
+    _check_page_count(total, MAX_TEXT_PDF_PAGES, "rotate")
     wanted = parse_pages(pages, total)
     writer = PdfWriter()
     for i, page in enumerate(reader.pages):
@@ -465,6 +494,7 @@ def watermark_pdf(
     if position not in ("diagonal", "footer"):
         raise ConversionError("watermark position must be 'diagonal' or 'footer'")
     reader = _reader(input_path)
+    _check_page_count(len(reader.pages), MAX_TEXT_PDF_PAGES, "watermark")
     writer = PdfWriter()
     for page in reader.pages:
         width = float(page.mediabox.width)
@@ -509,6 +539,7 @@ def stamp_page_numbers(
         raise ConversionError("page number format must be 'N' or 'Page N of M'")
     reader = _reader(input_path)
     total = len(reader.pages)
+    _check_page_count(total, MAX_TEXT_PDF_PAGES, "page numbers")
     writer = PdfWriter()
     for i, page in enumerate(reader.pages):
         width = float(page.mediabox.width)
@@ -535,6 +566,7 @@ def extract_pages_pdf(input_path: str | Path, output_path: str | Path, pages: st
     input_path, output_path = Path(input_path), Path(output_path)
     reader = _reader(input_path)
     total = len(reader.pages)
+    _check_page_count(total, MAX_TEXT_PDF_PAGES, "extract pages")
     wanted = _parse_pages_ordered(pages, total)
     writer = PdfWriter()
     for idx in wanted:
@@ -548,6 +580,7 @@ def delete_pages(input_path: str | Path, output_path: str | Path, pages: str) ->
     input_path, output_path = Path(input_path), Path(output_path)
     reader = _reader(input_path)
     total = len(reader.pages)
+    _check_page_count(total, MAX_TEXT_PDF_PAGES, "delete pages")
     doomed = set(_parse_pages_ordered(pages, total))
     if len(doomed) >= total:
         raise ConversionError(
@@ -568,6 +601,7 @@ def delete_pages(input_path: str | Path, output_path: str | Path, pages: str) ->
 def extract_images(input_path: str | Path, output_path: str | Path) -> dict:
     input_path, output_path = Path(input_path), Path(output_path)
     reader = _reader(input_path)
+    _check_page_count(len(reader.pages), MAX_TEXT_PDF_PAGES, "extract images")
     found: list[tuple[str, bytes]] = []
     for pno, page in enumerate(reader.pages):
         try:
