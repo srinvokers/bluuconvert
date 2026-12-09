@@ -163,13 +163,13 @@ Thanks to everyone who has contributed to OpenConvert.
   <tr>
     <td align="center">
       <a href="https://github.com/srinvokers">
-        <img src="https://github.com/srinvokers.png" width="80" alt="srinvokers" /><br />
+        <img src="docs/contributors/srinvokers.png" width="80" alt="srinvokers" /><br />
         <b>srinvokers</b>
       </a><br />Creator and maintainer
     </td>
     <td align="center">
       <a href="https://github.com/minaverse">
-        <img src="https://github.com/minaverse.png" width="80" alt="minaverse" /><br />
+        <img src="docs/contributors/minaverse.png" width="80" alt="minaverse" /><br />
         <b>minaverse</b>
       </a><br />Code review (PR #1)
     </td>
