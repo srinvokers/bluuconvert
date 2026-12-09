@@ -157,24 +157,9 @@ first — it covers setup, tests, and the pull-request workflow.
 
 ## Contributors
 
-Thanks to everyone who has contributed to OpenConvert.
+Thanks to all contributors.
 
-<table>
-  <tr>
-    <td align="center">
-      <a href="https://github.com/srinvokers">
-        <img src="docs/contributors/srinvokers.png" width="80" alt="srinvokers" /><br />
-        <b>srinvokers</b>
-      </a><br />Creator and maintainer
-    </td>
-    <td align="center">
-      <a href="https://github.com/minaverse">
-        <img src="docs/contributors/minaverse.png" width="80" alt="minaverse" /><br />
-        <b>minaverse</b>
-      </a><br />Code review (PR #1)
-    </td>
-  </tr>
-</table>
+<a href="https://github.com/srinvokers"><img src="docs/contributors/srinvokers.png" width="80" alt="srinvokers" /></a> <a href="https://github.com/minaverse"><img src="docs/contributors/minaverse.png" width="80" alt="minaverse" /></a>
 
 See the full list on the [contributors page](https://github.com/srinvokers/openconvert/graphs/contributors).
 
