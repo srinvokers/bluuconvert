@@ -48,10 +48,14 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        # Baked into routes-manifest.json at build time (see Dockerfile).
+        API_INTERNAL_URL: http://api:8000
     restart: unless-stopped
     environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
       # The Next.js /api/* rewrite proxies to the api service.
+      # (NEXT_PUBLIC_API_URL is intentionally not set: the browser calls
+      # the API same-origin through the rewrite.)
       API_INTERNAL_URL: http://api:8000
     ports:
       - "3000:3000"

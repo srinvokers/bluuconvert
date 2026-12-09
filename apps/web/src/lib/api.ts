@@ -1,8 +1,12 @@
 // Typed client for the OpenConvert FastAPI backend.
-// Base URL: NEXT_PUBLIC_API_URL, default http://localhost:8000
+// Base URL: NEXT_PUBLIC_API_URL when set, otherwise same-origin ('') so
+// the browser calls the Next.js /api/* rewrite, which proxies to the
+// api service. A hardcoded http://localhost:8000 default breaks when
+// the page is opened from any other host (e.g. a shared/tunnel URL),
+// because the browser would call *its own* localhost.
 export const API_BASE =
   (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_API_URL) ||
-  'http://localhost:8000';
+  '';
 
 /** Server upload limit (MAX_FILE_MB, default 25 MB): files over this
  * are rejected client-side, before any upload, with a clear message. */
