@@ -13,8 +13,10 @@
 #   docker compose up --build -d
 #   API:  http://localhost:8000   Web: http://localhost:3000
 #
-# NOTE: this file was never run in the development VM (no Docker
-# there) — please verify `docker compose up --build` on a Docker host.
+# NOTE: verified 2026-12-09 on blackberry (Docker 29.8.2, Compose
+# v5.6.0): `docker compose up --build -d` builds both images, api
+# becomes healthy, web answers 200, and PNG->JPG + DOCX->PDF
+# conversions complete through the containerized API.
 
 services:
   api:
