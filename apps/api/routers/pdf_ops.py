@@ -18,6 +18,11 @@ from ..services.uploads import output_download_url, record_output, store_upload
 
 router = APIRouter()
 
+# At most 10 files per merge, same cap as batch conversions: an
+# unbounded merge is an unbounded amount of work and memory (each
+# file is up to 25 MB and all are loaded via pypdf).
+MAX_MERGE_FILES = 10
+
 
 def _require_pdf(stored: dict) -> None:
     if stored["source_format"] != "pdf":
@@ -60,6 +65,11 @@ def _out_path(ext: str) -> Path:
 async def merge(files: list[UploadFile]):
     if len(files) < 2:
         raise HTTPException(status_code=422, detail="merge needs at least 2 PDF files")
+    if len(files) > MAX_MERGE_FILES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"merge is limited to {MAX_MERGE_FILES} files, got {len(files)}",
+        )
     stored_list = []
     for f in files:
         stored_list.append(await _one_pdf(f))

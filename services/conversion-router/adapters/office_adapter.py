@@ -4,8 +4,8 @@ Real conversions:
 - DOCX -> TXT (python-docx paragraph extraction).
 - DOCX / XLSX / PPTX -> PDF via headless LibreOffice, enabled by the user
   on 2026-12-08. LibreOffice 24.2.7.2 is installed at /usr/bin/libreoffice
-  (verified). In Docker/production the same pairs should go through
-  Gotenberg; this local path is the fallback when no Gotenberg is running.
+  (verified). In Docker/production the api image bundles LibreOffice,
+  so the same path runs there too.
 
 Safety for the subprocess path (see docs/security.md):
 - No shell: ``subprocess.run`` with a fixed argument list, ``shell=False``.
@@ -101,7 +101,7 @@ def _convert_to_pdf_with_libreoffice(input_path: Path, output_path: Path) -> dic
         raise ConversionNotSupported(
             "Office to PDF conversion requires LibreOffice, which is not "
             "installed in this deployment. Install LibreOffice or run "
-            "Gotenberg via Docker to enable it."
+            "the api Docker image to enable it."
         )
     if not input_path.is_file() or input_path.stat().st_size == 0:
         raise ConversionError("office file is empty or missing")

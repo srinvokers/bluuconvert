@@ -16,8 +16,8 @@ apps/web (Next.js 15) ──► apps/api (FastAPI) ──► converters
       │ static fallback        │ jobs.db (SQLite)    ├─ Pillow (images)
       │ served at /            │ storage/uploads     ├─ pypdf / pdfplumber (PDF)
       └────────────────────────┘ storage/outputs    ├─ openpyxl (spreadsheets)
-                                                      └─ headless LibreOffice (Office → PDF, local VM;
-                                                          Gotenberg in Docker/production)
+                                                      └─ headless LibreOffice (Office → PDF, local VM
+                                                          and api Docker image)
 ```
 
 ### API (`apps/api`)
@@ -46,7 +46,7 @@ maps pairs to adapters:
 | PDF → TXT | pdfplumber / pypdf |
 | PDF merge/split/rotate/compress | pypdf |
 | CSV ↔ XLSX | openpyxl / csv |
-| DOCX/XLSX/PPTX → PDF | headless LibreOffice (local VM) / Gotenberg (Docker) |
+| DOCX/XLSX/PPTX → PDF | headless LibreOffice (local VM and api Docker image) |
 | JPG/PNG → TXT, PDF → searchable PDF | Tesseract 5.3.4 via pytesseract (`ind+eng`) |
 | PDF watermark / page numbers / extract / delete pages / extract images | pypdf + reportlab |
 
@@ -54,17 +54,18 @@ Unknown pairs return 400; pairs needing a service that is not
 installed (e.g. OCR without Tesseract) return **501** (see
 `docs/supported-formats.md`).
 
-## Storage: SQLite in the VM vs Postgres in compose
+## Storage: SQLite + local disk everywhere
 
 - **Local VM dev (this machine):** jobs are stored in a SQLite file
-  (`jobs.db`) and files under `storage/uploads` / `storage/outputs`.
-  No Postgres, Redis, or Docker is available in this VM, so the dev
-  flow deliberately avoids them.
-- **Production (`docker-compose.yml`):** Postgres 16 holds job records,
-  Redis 7 is the job queue, Gotenberg 8 does Office → PDF, and a shared
-  `storage_data` volume holds files. The API reads the same
-  `DATABASE_URL` / `REDIS_URL` / `GOTENBERG_URL` env vars in both modes;
-  only the values change.
+  (`apps/api/jobs.db`, overridable with `OPENCONVERT_DB_PATH`) and
+  files under `storage/uploads` / `storage/outputs` (overridable with
+  `STORAGE_PATH`).
+- **Production (`docker-compose.yml`):** the same code runs in
+  containers — the api image bundles LibreOffice and Tesseract, and
+  the SQLite DB + storage live together in the `storage_data`
+  volume. There is no Postgres, Redis, or Gotenberg: the code has no
+  clients for them and never reads `DATABASE_URL` / `REDIS_URL` /
+  `GOTENBERG_URL`.
 
 ## Queue fallback
 
@@ -74,6 +75,11 @@ when Redis is present the API can enqueue instead of executing inline
 and a worker picks the job up. The synchronous path is the fallback,
 not a separate code path: if enqueueing fails, the API executes the
 job inline and marks the job accordingly.
+
+> Note: as of this version the enqueue path is not wired up — jobs
+> always run synchronously in-request and the worker in
+> `workers/conversion-worker` has no callers. The queue remains a
+> planned extension, not runtime behaviour.
 
 ## Frontend
 

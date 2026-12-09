@@ -354,7 +354,9 @@ def merge_pdfs(input_paths: list[str | Path], output_path: str | Path) -> dict:
         for page in reader.pages:
             writer.add_page(page)
             total += 1
-    _check_page_count(total, MAX_TEXT_PDF_PAGES, "merge")
+            # Check inside the loop: previously the cap was only checked
+            # after every page of every file was already in memory.
+            _check_page_count(total, MAX_TEXT_PDF_PAGES, "merge")
     with open(output_path, "wb") as fh:
         writer.write(fh)
     return {"warning": None, "extra": {"pages": total, "files": len(input_paths)}}

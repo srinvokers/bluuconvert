@@ -33,7 +33,8 @@ FORMATS = [
     {"source": "docx", "target": "txt", "engine": "office", "status": "supported"},
     # Office -> PDF via headless LibreOffice, enabled by the user on
     # 2026-12-08. LibreOffice 24.2.7.2 is installed in this VM (verified);
-    # in Docker/production the same pairs go through Gotenberg.
+    # in Docker/production the same pairs use the LibreOffice bundled
+    # in the api image.
     {"source": "docx", "target": "pdf", "engine": "office", "status": "supported"},
     {"source": "xlsx", "target": "pdf", "engine": "office", "status": "supported"},
     {"source": "pptx", "target": "pdf", "engine": "office", "status": "supported"},

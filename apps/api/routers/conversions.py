@@ -15,7 +15,7 @@ from packages.shared.storage import new_file_id, outputs_dir
 from packages.validators.files import UploadValidationError
 
 from ..services import db
-from ..services.rate_limit import CONVERSION_SEMAPHORE
+from ..services.rate_limit import CONVERSION_SEMAPHORE, run_in_conversion_slot
 from ..services.uploads import job_view, output_download_url, record_output, store_upload
 
 router = APIRouter()
@@ -104,7 +104,7 @@ def get_conversion(job_id: str):
 
 
 @router.post("/conversions/{job_id}/retry")
-def retry_conversion(job_id: str):
+async def retry_conversion(job_id: str):
     job = db.get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
@@ -116,7 +116,13 @@ def retry_conversion(job_id: str):
         "storage_path": stored["input_storage_path"],
         "original_filename": job["original_filename"],
     }
-    return _run(job_id, stored_view, job["target_format"], ConversionOptions())
+    # Same as create: the conversion is synchronous CPU-bound work
+    # (up to a 60s OCR / 120s LibreOffice job), so run it in a
+    # threadpool holding a conversion slot — a retry must not bypass
+    # the 4-slot limit or block the event loop.
+    return await run_in_conversion_slot(
+        _run, job_id, stored_view, job["target_format"], ConversionOptions()
+    )
 
 
 @router.delete("/conversions/{job_id}")

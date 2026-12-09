@@ -44,7 +44,7 @@ def engine_status() -> dict:
         "office_pdf": (
             "available (LibreOffice)"
             if shutil.which("libreoffice") or shutil.which("soffice")
-            else "unavailable (LibreOffice not installed; Gotenberg via Docker is the production path)"
+            else "unavailable (LibreOffice not installed; install LibreOffice or run the api Docker image)"
         ),
     }
 

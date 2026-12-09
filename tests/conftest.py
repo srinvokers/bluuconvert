@@ -6,8 +6,19 @@ clear reason instead of failing on an import error.
 """
 import os
 import sys
+import tempfile
 
 import pytest
+
+# Test isolation: point the DB + storage at a throwaway dir for the
+# whole pytest process. This runs at conftest import time — before
+# any test module is collected — because some test modules import
+# `apps.api.services.db` at module level, and `db.DB_PATH` is computed
+# at import time, so setting the env vars in a fixture would be too
+# late for them. `setdefault` lets a developer/CI override the paths.
+_TEST_ROOT = tempfile.mkdtemp(prefix="openconvert-tests-")
+os.environ.setdefault("OPENCONVERT_DB_PATH", os.path.join(_TEST_ROOT, "jobs.db"))
+os.environ.setdefault("STORAGE_PATH", os.path.join(_TEST_ROOT, "storage"))
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
@@ -32,8 +43,26 @@ def load_app():
     return None
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _test_db():
+    """Create the SQLite tables before any test touches the DB.
+
+    The FastAPI startup handler (``@app.on_event("startup")``) normally
+    calls ``db.init_db()``, but tests build ``TestClient(app)`` without
+    entering it, so startup never runs — on a fresh checkout every
+    integration test failed with ``sqlite3.OperationalError: no such
+    table``. The DB/storage paths are already pointed at a temp dir
+    by the module-level env overrides above, so tests never touch the
+    repo's real ``jobs.db`` / ``storage/``.
+    """
+    from apps.api.services import db
+
+    db.init_db()
+    yield
+
+
 @pytest.fixture(scope="session")
-def app():
+def app(_test_db):
     application = load_app()
     if application is None:
         pytest.skip(

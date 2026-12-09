@@ -1,93 +1,46 @@
-# OpenConvert — production-style compose file.
+# OpenConvert — production compose file (api + web only).
 #
-# NOTE (VM limitation, verified 2026-12-08): Docker is NOT available in this
-# development VM (`docker: command not found`), so this file was written but
-# NEVER RUN here. It is intended for a production host (or any machine with
-# Docker Compose v2) — see docs/deployment.md. The local VM workflow uses
-# the Python venv + SQLite instead (see README.md).
+# No Postgres/Redis/Gotenberg: the code has no clients for them and
+# always uses SQLite (jobs) + local disk (storage) + in-process
+# conversion. The api image bundles LibreOffice and Tesseract, so
+# Office -> PDF and OCR work with no external services. Jobs and
+# uploads live in the named `storage_data` volume; the SQLite DB is
+# pointed at the same volume via OPENCONVERT_DB_PATH so it survives
+# container recreation.
 #
 # Usage on a Docker host:
-#   cp .env.example .env   # then fill in passwords
+#   cp .env.example .env   # optional; defaults work out of the box
 #   docker compose up --build -d
 #   API:  http://localhost:8000   Web: http://localhost:3000
+#
+# NOTE: this file was never run in the development VM (no Docker
+# there) — please verify `docker compose up --build` on a Docker host.
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-openconvert}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-openconvert}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-openconvert} -d ${POSTGRES_DB:-openconvert}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - openconvert
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - openconvert
-
-  gotenberg:
-    image: gotenberg/gotenberg:8
-    restart: unless-stopped
-    command:
-      - "gotenberg"
-      - "--api-timeout=60s"
-      - "--pdfengines-engines=libreoffice"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    networks:
-      - openconvert
-
   api:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://openconvert:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/openconvert}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
-      GOTENBERG_URL: ${GOTENBERG_URL:-http://gotenberg:3000}
-      STORAGE_PATH: ${STORAGE_PATH:-/app/storage}
+      # All of these are honoured by the code (see
+      # apps/api/services/db.py, packages/shared/storage.py,
+      # packages/shared/magic.py):
+      STORAGE_PATH: /app/storage
+      OPENCONVERT_DB_PATH: /app/storage/jobs.db
       MAX_FILE_MB: ${MAX_FILE_MB:-25}
       RETENTION_HOURS: ${RETENTION_HOURS:-1}
+      OPENCONVERT_OFFICE_TIMEOUT: ${OPENCONVERT_OFFICE_TIMEOUT:-120}
+      OPENCONVERT_OCR_TIMEOUT: ${OPENCONVERT_OCR_TIMEOUT:-60}
     volumes:
       - storage_data:/app/storage
     ports:
       - "8000:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      gotenberg:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
       interval: 10s
       timeout: 5s
       retries: 10
-    networks:
-      - openconvert
 
   web:
     build:
@@ -96,18 +49,13 @@ services:
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      # The Next.js /api/* rewrite proxies to the api service.
+      API_INTERNAL_URL: http://api:8000
     ports:
       - "3000:3000"
     depends_on:
       api:
         condition: service_healthy
-    networks:
-      - openconvert
 
 volumes:
-  postgres_data:
-  redis_data:
   storage_data:
-
-networks:
-  openconvert:

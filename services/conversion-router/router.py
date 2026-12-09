@@ -73,6 +73,14 @@ def route(
             break
     if not ran:
         raise ConversionError(f"no adapter for {source_format} -> {target_format}")
+    if target_format == "txt-ocr":
+        # "txt-ocr" is an internal target name (OCR'd text); the file a
+        # user downloads is plain text, so rename it to .txt instead of
+        # serving the odd ".txt-ocr" extension (and text/plain below).
+        txt_path = out_path.with_suffix(".txt")
+        out_path.replace(txt_path)
+        out_path = txt_path
+        target_format = "txt"
     if result_dict.get("extra", {}).get("archive"):
         zip_path = output_dir / f"{file_id}.zip"
         out_path.replace(zip_path)

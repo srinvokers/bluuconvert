@@ -6,7 +6,7 @@ import ConversionSelector from '@/components/ConversionSelector';
 import JobCard from '@/components/JobCard';
 import ThemeToggle from '@/components/ThemeToggle';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
-import { api, extOf, formatBytes, FALLBACK_FORMATS, POPULAR_CONVERSIONS } from '@/lib/api';
+import { api, extOf, formatBytes, FALLBACK_FORMATS, POPULAR_CONVERSIONS, pairsFromFormats } from '@/lib/api';
 import type { ConversionJob } from '@/lib/api';
 import { getDict, type Lang } from '@/lib/i18n';
 
@@ -17,7 +17,7 @@ export default function Home() {
   const [theme, setTheme] = useState<Theme>('light');
   const [file, setFile] = useState<File | null>(null);
   const [target, setTarget] = useState('');
-  const [targets, setTargets] = useState<string[]>([]);
+  const [pairs, setPairs] = useState<Record<string, string[]>>({});
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
   const [query, setQuery] = useState('');
   const [quality, setQuality] = useState(90);
@@ -51,22 +51,20 @@ export default function Home() {
   useEffect(() => {
     api.health().then(() => setApiOnline(true)).catch(() => setApiOnline(false));
     api.formats().then((r) => {
-      const list = r.formats;
-      if (Array.isArray(list) && list.length) {
-        // formats endpoint shape may vary; keep as names if strings
-        const names = (list as unknown[]).map((f) => typeof f === 'string' ? f : (f as { name?: string; extension?: string }).extension || (f as { name?: string }).name || '').filter(Boolean);
-        if (names.length) setTargets(names);
-      }
+      // /formats returns {formats: [{source, target, engine, status}]}.
+      // Parse it into a source -> targets map (supported pairs only);
+      // on a bad/empty response the FALLBACK_FORMATS pairs are used.
+      const p = pairsFromFormats(r);
+      if (p) setPairs(p);
     }).catch(() => { /* fallback pairs used below */ });
   }, []);
 
   const availableTargets = useMemo(() => {
-    if (!source) return targets;
-    const fromFallback = FALLBACK_FORMATS[source] ?? [];
-    // Prefer backend format list filtered to known pairs; else fallback pairs.
-    if (targets.length) return targets.filter((f) => fromFallback.includes(f) || f === source ? false : true).length ? targets.filter((f) => fromFallback.includes(f)) : fromFallback;
-    return fromFallback;
-  }, [source, targets]);
+    if (!source) return [];
+    // Prefer the backend's own pair list; fall back to the hardcoded
+    // pairs (same shape, from the registry) when /formats is unreachable.
+    return pairs[source] ?? FALLBACK_FORMATS[source] ?? [];
+  }, [source, pairs]);
 
   const pushHistory = useCallback((j: ConversionJob) => {
     setHistory((prev) => {

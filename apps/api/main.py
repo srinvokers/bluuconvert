@@ -44,6 +44,7 @@ from apps.api.routers import batch  # noqa: E402
 from apps.api.routers import jobs  # noqa: E402
 from apps.api.services import db  # noqa: E402
 from apps.api.services import rate_limit  # noqa: E402
+from packages.shared.storage import storage_root  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -97,10 +98,18 @@ def _load_cleanup_worker():
 
 
 def _purge_once() -> dict:
-    """One purge pass: expired files on disk + expired DB rows (M3)."""
+    """One purge pass: expired files on disk + expired DB rows (M3).
+
+    Both passes use the same configured retention (RETENTION_HOURS,
+    default 1) and the same storage root (STORAGE_PATH, default
+    <project root>/storage) so rows and files disappear together.
+    """
     _cw = _load_cleanup_worker()
-    files_result = _cw.purge_expired(ROOT / "storage")
-    db_result = db.purge_expired_rows()
+    retention = db.retention_hours()
+    files_result = _cw.purge_expired(
+        storage_root(), max_age_seconds=int(retention * 3600)
+    )
+    db_result = db.purge_expired_rows(retention=retention)
     return {"files": files_result, "db": db_result}
 
 

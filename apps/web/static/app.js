@@ -15,11 +15,16 @@
   var sameOrigin = window.location.port === '8000';
   function base() { return sameOrigin ? '' : API_BASE; }
 
+  // Hardcoded fallback pairs matching the backend registry
+  // (packages/conversion-types/registry.py), used when /formats is
+  // unreachable. Only pairs the backend actually supports.
   var FALLBACK = {
-    jpg: ['png', 'webp', 'pdf'], jpeg: ['png', 'webp', 'pdf'],
-    png: ['jpg', 'webp', 'pdf'], webp: ['png', 'jpg', 'pdf'],
-    gif: ['png', 'jpg'], bmp: ['png', 'jpg'], tiff: ['png', 'jpg'],
-    pdf: ['txt'], csv: ['xlsx'], xlsx: ['csv'], txt: ['pdf']
+    jpg: ['png', 'webp', 'pdf', 'txt'], jpeg: ['png', 'webp', 'pdf', 'txt'],
+    png: ['jpg', 'webp', 'pdf', 'txt'], webp: ['png', 'jpg', 'pdf'],
+    gif: ['png'], bmp: ['png'],
+    pdf: ['txt', 'png', 'jpg', 'docx', 'xlsx', 'pptx', 'csv', 'txt-ocr'],
+    csv: ['xlsx'], xlsx: ['csv', 'pdf'],
+    docx: ['txt', 'pdf'], pptx: ['pdf']
   };
   var POPULAR = [['jpg','png'],['png','jpg'],['jpg','webp'],['webp','png'],['jpg','pdf'],['pdf','txt'],['csv','xlsx'],['xlsx','csv']];
 
@@ -59,7 +64,7 @@
   };
 
   var lang = 'id', theme = 'light', file = null, target = '', busy = false;
-  var backendFormats = [];
+  var backendPairs = {}; // source -> targets, from GET /api/v1/formats
   var history = [];
   var serverJobs = null; // null = API list not loaded / failed -> use localStorage history
   try {
@@ -200,11 +205,10 @@
   function updateTargetOptions() {
     var sel = $('target-format');
     var src = file ? extOf(file.name) : '';
-    var fallback = src ? (FALLBACK[src] || []) : [];
-    var opts = backendFormats.length && fallback.length
-      ? backendFormats.filter(function (f) { return fallback.indexOf(f) !== -1; })
-      : fallback;
-    if (!opts.length && backendFormats.length) opts = backendFormats;
+    // Prefer the backend's own pair list for this source; fall back
+    // to the hardcoded pairs (same shape, from the registry) when
+    // /formats is unreachable.
+    var opts = src ? ((backendPairs[src] && backendPairs[src].length ? backendPairs[src] : FALLBACK[src]) || []) : [];
     sel.innerHTML = '';
     var def = document.createElement('option'); def.value = ''; def.textContent = t('chooseTarget'); sel.appendChild(def);
     opts.forEach(function (f) { var o = document.createElement('option'); o.value = f; o.textContent = f.toUpperCase(); sel.appendChild(o); });
@@ -290,8 +294,17 @@
     $('api-status').hidden = true;
     return apiReq('/api/v1/formats');
   }).then(function (r) {
+    // /formats returns {formats: [{source, target, engine, status}]}.
+    // Build a source -> targets map (supported pairs only); on a
+    // bad/empty response the FALLBACK pairs are used instead.
     if (r && Array.isArray(r.formats)) {
-      backendFormats = r.formats.map(function (f) { return typeof f === 'string' ? f.toLowerCase() : (f.extension || f.name || '').toLowerCase(); }).filter(Boolean);
+      var pairs = {};
+      r.formats.forEach(function (f) {
+        if (f && typeof f.source === 'string' && typeof f.target === 'string' && f.status === 'supported') {
+          (pairs[f.source] = pairs[f.source] || []).push(f.target);
+        }
+      });
+      if (Object.keys(pairs).length) backendPairs = pairs;
       updateTargetOptions();
     }
     fetchServerHistory();

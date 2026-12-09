@@ -3,10 +3,15 @@
 Uploaded files are NEVER stored under a user-supplied name. The internal
 name is ``<uuid4hex>.<ext>`` inside a fixed storage root, which makes path
 traversal impossible (no user input ever reaches the filesystem path).
+
+The storage root is ``<project root>/storage`` unless ``STORAGE_PATH``
+is set (Docker points it at the storage volume; tests point it at a
+temp dir). A relative STORAGE_PATH is resolved against the project root.
 """
 
 from __future__ import annotations
 
+import os
 import uuid
 from pathlib import Path
 
@@ -16,6 +21,10 @@ def project_root() -> Path:
 
 
 def storage_root() -> Path:
+    raw = os.environ.get("STORAGE_PATH")
+    if raw:
+        p = Path(raw)
+        return p if p.is_absolute() else project_root() / p
     return project_root() / "storage"
 
 
