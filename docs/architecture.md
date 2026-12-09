@@ -69,17 +69,11 @@ installed (e.g. OCR without Tesseract) return **501** (see
 
 ## Queue fallback
 
-Conversion jobs run **synchronously in the request** in the VM (no
-Redis worker). The same job record shape is used in both modes, so
-when Redis is present the API can enqueue instead of executing inline
-and a worker picks the job up. The synchronous path is the fallback,
-not a separate code path: if enqueueing fails, the API executes the
-job inline and marks the job accordingly.
-
-> Note: as of this version the enqueue path is not wired up — jobs
-> always run synchronously in-request and the worker in
-> `workers/conversion-worker` has no callers. The queue remains a
-> planned extension, not runtime behaviour.
+Conversion jobs always run **synchronously in the request**. There
+is no queue or worker: the queue/worker extension
+(`workers/conversion-worker`) was removed 2026-12-09 — it had no
+callers and the enqueue path was never wired up. A queue remains a
+planned extension, not runtime behaviour.
 
 ## Frontend
 
