@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import zipfile
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,11 +34,17 @@ from fastapi.responses import JSONResponse
 from conversion_router.router import route
 from conversion_types.types import ConversionError, ConversionNotSupported, ConversionOptions
 from packages.shared.storage import new_file_id, outputs_dir
-from packages.validators.files import UploadValidationError
+from packages.validators.files import MAX_TOTAL_INPUT_BYTES, UploadValidationError
 
 from ..services import db
 from ..services.rate_limit import CONVERSION_SEMAPHORE
-from ..services.uploads import job_view, output_download_url, record_output, store_upload
+from ..services.uploads import (
+    job_view,
+    output_download_url,
+    record_output,
+    store_upload,
+    upload_spool_size,
+)
 
 router = APIRouter()
 
@@ -74,20 +81,14 @@ def _fail_job(job_id: str, error_message: str) -> None:
                   completed_at=_utcnow())
 
 
-def _upload_size(upload: UploadFile) -> int:
-    """Best-effort uploaded size in bytes without reading the body.
-
-    Seeks the spool to the end and back; 0 when that is unavailable
-    (the stored size is authoritative once validation succeeds).
-    """
-    try:
-        f = upload.file
-        f.seek(0, 2)
-        size = f.tell()
-        f.seek(0)
-        return size
-    except Exception:
-        return 0
+def _total_size_exceeded(total: int) -> HTTPException:
+    return HTTPException(
+        status_code=413,
+        detail=(
+            f"batch total input size {total} bytes exceeds the "
+            f"{MAX_TOTAL_INPUT_BYTES} bytes limit"
+        ),
+    )
 
 
 async def _convert_one_limited(job_id: str, stored: dict, target_format: str,
@@ -207,6 +208,15 @@ async def create_batch_conversion(
         target_format = "jpg"
     options = _options(quality, width, height, pages)
 
+    # Total-size quota (M4): per-file uploads are already capped at
+    # 25 MB each, but 10 files is 250 MB of input for one request.
+    # Pre-check from the spool sizes before anything is stored; the
+    # authoritative check on stored sizes follows stage 1 (a spool
+    # size of 0 means "unknown", so the pre-check is skipped then).
+    spool_sizes = [upload_spool_size(f) for f in files]
+    if spool_sizes and all(s > 0 for s in spool_sizes) and sum(spool_sizes) > MAX_TOTAL_INPUT_BYTES:
+        raise _total_size_exceeded(sum(spool_sizes))
+
     # Stage 1 — validate + store every file with the same checks as a
     # single upload. A validation failure still gets a failed job row
     # (claimed extension as source format; the file was never stored).
@@ -215,7 +225,7 @@ async def create_batch_conversion(
     staged: list[dict] = []
     for upload in files:
         original = upload.filename or "file"
-        size = _upload_size(upload)
+        size = upload_spool_size(upload)
         job_id = new_file_id()
         try:
             stored = await store_upload(upload)
@@ -230,12 +240,37 @@ async def create_batch_conversion(
             continue
         db.create_job(job_id, stored["original_filename"],
                       stored["source_format"], target_format,
-                      stored["size_bytes"])
+                      stored["size_bytes"], options=asdict(options))
         db.set_file_job(stored["file_id"], job_id)
         staged.append({
             "original_filename": stored["original_filename"],
             "job_id": job_id, "stored": stored,
         })
+
+    # Authoritative total-size check on the stored sizes (M4). Over
+    # the cap the whole batch is rejected before any conversion runs;
+    # the staged jobs are recorded as failed with the quota message.
+    total_stored = sum(s["stored"]["size_bytes"] for s in staged if "stored" in s)
+    if total_stored > MAX_TOTAL_INPUT_BYTES:
+        detail = (
+            f"batch total input size {total_stored} bytes exceeds the "
+            f"{MAX_TOTAL_INPUT_BYTES} bytes limit"
+        )
+        results = []
+        for s in staged:
+            if "stored" in s:
+                _fail_job(s["job_id"], detail)
+                results.append({
+                    "original_filename": s["original_filename"],
+                    "job_id": s["job_id"], "status": "failed", "error": detail,
+                })
+            else:
+                results.append({k: v for k, v in s.items()})
+        return JSONResponse(
+            status_code=413,
+            content={"detail": detail, "results": results,
+                     "succeeded": 0, "failed": len(results)},
+        )
 
     # Stage 2 — convert the stored files concurrently in a threadpool,
     # capped at MAX_CONCURRENT_CONVERSIONS at once (H2). Each

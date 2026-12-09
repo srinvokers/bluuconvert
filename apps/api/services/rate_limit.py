@@ -7,8 +7,10 @@ Two limits, both deliberately simple for a single-process API:
   endpoints (``POST /api/v1/files/upload``, ``/conversions``,
   ``/conversions/batch``, ``/images/*``, ``/pdf/*``). Over the limit
   is HTTP 429. State is a plain dict of per-IP hit timestamps; it is
-  process-local and resets on restart (a reverse proxy / Redis-backed
-  limiter is still the right call in multi-replica production — see
+  process-local and resets on restart, and stale IPs are pruned on
+  every check (plus a hard cap on tracked IPs) so the dict cannot
+  grow without bound. A reverse proxy / Redis-backed limiter is
+  still the right call in multi-replica production — see
   docs/security.md §7).
 - Conversion concurrency cap: at most 4 conversions run at once.
   Routers run adapter work through :func:`run_in_conversion_slot`,
@@ -45,6 +47,12 @@ _UPLOAD_PATH_PREFIXES = (
 
 _hits: dict[str, list[float]] = {}
 
+# Hard cap on tracked IPs: pruning stale entries (below) bounds the
+# dict to IPs active inside the window, but a flood of distinct IPs
+# within one window could still grow it without bound — over the cap
+# the stalest entries are evicted first.
+MAX_TRACKED_IPS = 10000
+
 # One conversion slot per concurrent conversion (see module docstring).
 CONVERSION_SEMAPHORE = asyncio.Semaphore(MAX_CONCURRENT_CONVERSIONS)
 
@@ -57,12 +65,33 @@ def _client_ip(request: Request) -> str:
     return "unknown"
 
 
+def _prune_stale_ips(now: float, window_start: float) -> None:
+    """Drop IPs with no hits inside the window; cap tracked IPs.
+
+    Runs on every upload check, so the per-IP dict cannot grow
+    without bound over the process lifetime (a previous version
+    kept every IP ever seen).
+    """
+    for ip in list(_hits):
+        hits = [t for t in _hits[ip] if t > window_start]
+        if hits:
+            _hits[ip] = hits
+        else:
+            del _hits[ip]
+    if len(_hits) > MAX_TRACKED_IPS:
+        # Evict the IPs whose latest hit is oldest first.
+        oldest = sorted(_hits, key=lambda ip: _hits[ip][-1] if _hits[ip] else 0)
+        for ip in oldest[: len(_hits) - MAX_TRACKED_IPS]:
+            del _hits[ip]
+
+
 def check_upload_rate_limit(request: Request) -> None:
     """Record one upload hit for the client IP; raise 429 over the limit."""
     ip = _client_ip(request)
     now = time.monotonic()
     window_start = now - UPLOAD_RATE_WINDOW_SECONDS
-    hits = [t for t in _hits.get(ip, []) if t > window_start]
+    _prune_stale_ips(now, window_start)
+    hits = _hits.get(ip, [])
     if len(hits) >= UPLOAD_RATE_LIMIT:
         raise HTTPException(
             status_code=429,

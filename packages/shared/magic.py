@@ -13,9 +13,15 @@ _SIGNATURES = {
     "png": [b"\x89PNG\r\n\x1a\n"],
     "jpg": [b"\xff\xd8\xff"],
     "gif": [b"GIF87a", b"GIF89a"],
-    "bmp": [b"BM"],
+    # BMP is checked by _is_bmp below, not by prefix: "BM" alone is
+    # only 2 bytes, so any text file starting with "BM" would pass
+    # as a bitmap. A real BMP carries a 14-byte file header plus a
+    # DIB header (12/40/56/108/124 bytes) and a sane data offset.
     "zip": [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"],  # OOXML (docx/xlsx/pptx)
 }
+
+# Known DIB header sizes (bytes 14-17 of the file, little-endian).
+_BMP_DIB_SIZES = (12, 40, 56, 108, 124)
 
 # Extension -> canonical source format (used only after magic check passes).
 EXTENSION_FORMATS = {
@@ -68,20 +74,49 @@ def _is_webp(data: bytes) -> bool:
     return len(data) >= 12 and data[0:4] == b"RIFF" and data[8:12] == b"WEBP"
 
 
-def _is_text(data: bytes) -> bool:
-    """Heuristic: decodes as UTF-8 and contains no NUL bytes.
+def _is_bmp(data: bytes) -> bool:
+    """True for a plausible BMP header, not just a "BM" prefix.
 
-    The NUL check runs over the whole payload, not just the first
-    4 KB — a binary blob with a NUL past the header is not text
-    (M2). Uploads are capped at 25 MB, so the full scan stays cheap.
+    Minimum BMP is a 14-byte file header + a 12-byte DIB header.
+    The pixel-data offset (bytes 10-13, little-endian) must point at
+    or past the end of the headers, and the DIB header size (bytes
+    14-17) must be one of the known values.
+    """
+    if len(data) < 26 or not data.startswith(b"BM"):
+        return False
+    data_offset = int.from_bytes(data[10:14], "little")
+    dib_size = int.from_bytes(data[14:18], "little")
+    return 14 <= data_offset <= len(data) and dib_size in _BMP_DIB_SIZES
+
+
+def _is_text(data: bytes) -> bool:
+    """Heuristic: decodes as text and contains no NUL bytes.
+
+    UTF-8 first; a latin-1 (ISO-8859-1) fallback accepts text in
+    legacy encodings — a latin-1 CSV used to be rejected at upload
+    even though the CSV converter already handles it. The latin-1
+    fallback additionally requires printable characters only (plus
+    tab/newline/CR), so a binary blob without NUL bytes still does
+    not pass as text. The NUL check runs over the whole payload,
+    not just the first 4 KB — a binary blob with a NUL past the
+    header is not text (M2). Uploads are capped at 25 MB, so the
+    full scan stays cheap.
     """
     if b"\x00" in data:
         return False
     try:
         data.decode("utf-8")
+        return True
     except UnicodeDecodeError:
+        pass
+    try:
+        text = data.decode("latin-1")
+    except UnicodeDecodeError:  # latin-1 decodes any byte; unreachable
         return False
-    return True
+    return all(
+        ch in "\t\n\r" or (32 <= ord(ch) <= 126) or ord(ch) >= 160
+        for ch in text
+    )
 
 
 def detect_format(data: bytes, filename_ext: str | None = None) -> str | None:
@@ -99,6 +134,8 @@ def detect_format(data: bytes, filename_ext: str | None = None) -> str | None:
                 # OOXML: extension decides which Office type it is.
                 return filename_ext if filename_ext in ("docx", "xlsx", "pptx") else "zip"
             return fmt
+    if _is_bmp(data):
+        return "bmp"
     if _is_webp(data):
         return "webp"
     if _is_text(data):

@@ -27,7 +27,7 @@ class ConversionResult:
 
 
 class ConversionNotSupported(Exception):
-    """Pair is known but cannot run in this VM (HTTP 501)."""
+    """Pair is known but cannot run in this deployment (HTTP 501)."""
 
 
 class ConversionError(Exception):

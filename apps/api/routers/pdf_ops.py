@@ -10,11 +10,16 @@ from fastapi import APIRouter, Form, HTTPException, UploadFile
 from conversion_router.adapters import ocr_adapter, pdf_adapter
 from conversion_types.types import ConversionError, ConversionNotSupported
 from packages.shared.storage import new_file_id, outputs_dir
-from packages.validators.files import UploadValidationError
+from packages.validators.files import MAX_TOTAL_INPUT_BYTES, UploadValidationError
 
 from ..services import db
 from ..services.rate_limit import run_in_conversion_slot
-from ..services.uploads import output_download_url, record_output, store_upload
+from ..services.uploads import (
+    output_download_url,
+    record_output,
+    store_upload,
+    upload_spool_size,
+)
 
 router = APIRouter()
 
@@ -22,6 +27,11 @@ router = APIRouter()
 # unbounded merge is an unbounded amount of work and memory (each
 # file is up to 25 MB and all are loaded via pypdf).
 MAX_MERGE_FILES = 10
+
+# Extract-text answers inline as JSON, not as a file download, so
+# the returned text is capped: a 1000-page PDF can yield megabytes
+# of text. Over the cap the response is truncated and flagged.
+MAX_EXTRACT_CHARS = 1_000_000
 
 
 def _require_pdf(stored: dict) -> None:
@@ -70,9 +80,30 @@ async def merge(files: list[UploadFile]):
             status_code=422,
             detail=f"merge is limited to {MAX_MERGE_FILES} files, got {len(files)}",
         )
+    # Total-size quota (M4), same cap as batch: pre-check from the
+    # spool sizes before anything is stored (0 means "unknown", so
+    # the pre-check is skipped then and the stored sizes decide).
+    spool_sizes = [upload_spool_size(f) for f in files]
+    if spool_sizes and all(s > 0 for s in spool_sizes) and sum(spool_sizes) > MAX_TOTAL_INPUT_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"merge total input size {sum(spool_sizes)} bytes exceeds the "
+                f"{MAX_TOTAL_INPUT_BYTES} bytes limit"
+            ),
+        )
     stored_list = []
     for f in files:
         stored_list.append(await _one_pdf(f))
+    total_stored = sum(s["size_bytes"] for s in stored_list)
+    if total_stored > MAX_TOTAL_INPUT_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"merge total input size {total_stored} bytes exceeds the "
+                f"{MAX_TOTAL_INPUT_BYTES} bytes limit"
+            ),
+        )
     out_path = _out_path("pdf")
     try:
         result = await run_in_conversion_slot(
@@ -155,7 +186,18 @@ async def extract_text(file: UploadFile):
         )
     except ConversionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"text": text, "chars": len(text), "source_filename": stored["original_filename"]}
+    # Inline JSON answer: cap the text so one huge PDF cannot
+    # produce a multi-MB response. The full text is still available
+    # via PDF -> TXT conversion (a file download).
+    truncated = len(text) > MAX_EXTRACT_CHARS
+    if truncated:
+        text = text[:MAX_EXTRACT_CHARS]
+    return {
+        "text": text,
+        "chars": len(text),
+        "truncated": truncated,
+        "source_filename": stored["original_filename"],
+    }
 
 
 @router.post("/pdf/watermark")

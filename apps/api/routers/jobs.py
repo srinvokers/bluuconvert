@@ -7,7 +7,7 @@ from enum import Enum
 from fastapi import APIRouter, Query
 
 from ..services import db
-from ..services.uploads import job_view
+from ..services.uploads import job_views
 
 router = APIRouter()
 
@@ -30,6 +30,8 @@ def list_conversions(
     Invalid ``status`` -> 422 (FastAPI enum validation). ``limit`` is
     clamped to 1..100 and ``offset`` to >= 0; the response echoes the
     effective values. ``total`` counts all jobs matching the filter.
+    Output files for the whole page are fetched in one query
+    (``job_views``), not one per job.
     """
     limit = max(1, min(100, limit))
     offset = max(0, offset)
@@ -40,5 +42,5 @@ def list_conversions(
         "total": total,
         "limit": limit,
         "offset": offset,
-        "jobs": [job_view(job) for job in jobs],
+        "jobs": job_views(jobs),
     }

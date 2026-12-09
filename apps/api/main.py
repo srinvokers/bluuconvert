@@ -4,13 +4,14 @@ Run from the project root:
     .venv/bin/uvicorn apps.api.main:app --host 127.0.0.1 --port 8000
 
 Notes:
-- No Redis/Postgres/Docker in this VM: job metadata lives in SQLite
-  (apps/api/jobs.db) and jobs are processed synchronously in-process.
-  An in-memory queue fallback exists in workers/conversion-worker.
+- No Redis/Postgres/Gotenberg: job metadata lives in SQLite
+  (apps/api/jobs.db) and jobs are processed synchronously in-process
+  (there is no queue worker). In Docker the same code runs in the
+  api image, which bundles LibreOffice and Tesseract.
 - Office->PDF runs headless LibreOffice as a guarded subprocess (no
   shell, per-job profile, 120s timeout, PDF validation — see
   services/conversion-router/adapters/office_adapter.py); OCR runs
-  Tesseract 5.3.4 via pytesseract (see ocr_adapter.py).
+  Tesseract via pytesseract (see ocr_adapter.py).
 - Uploaded files are stored under randomised uuid names; temp files
   older than 1h are purged on startup and every ~15 min by an
   in-process background task (files on disk AND their job/file DB
@@ -22,10 +23,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 # Bootstrap: project root on sys.path, then load hyphenated service
-# packages (conversion_router, pdf_engine, ...) into sys.modules.
+# packages (conversion_router, conversion_types) into sys.modules.
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -126,7 +128,31 @@ async def _purge_loop() -> None:
             logger.exception("periodic purge failed")
 
 
-app = FastAPI(title="OpenConvert API", version=VERSION)
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    """Startup/shutdown: init DB, purge stale files, run the purge loop.
+
+    Replaces the deprecated ``@app.on_event("startup")`` /
+    ``("shutdown")`` handlers (deprecated in FastAPI, on the removal
+    path in Starlette).
+    """
+    db.init_db()
+    # Purge uploads/outputs older than 1h left by earlier runs.
+    _purge_once()
+    global _purge_task
+    _purge_task = asyncio.create_task(_purge_loop())
+    try:
+        yield
+    finally:
+        if _purge_task is not None:
+            _purge_task.cancel()
+            try:
+                await _purge_task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(title="OpenConvert API", version=VERSION, lifespan=_lifespan)
 app.add_middleware(SecureHeadersMiddleware)
 app.add_middleware(rate_limit.UploadRateLimitMiddleware)
 
@@ -137,29 +163,6 @@ app.include_router(batch.router, prefix="/api/v1", tags=["batch"])
 app.include_router(pdf_ops.router, prefix="/api/v1", tags=["pdf"])
 app.include_router(images.router, prefix="/api/v1", tags=["images"])
 app.include_router(jobs.router, prefix="/api/v1", tags=["jobs"])
-
-
-@app.on_event("startup")
-def startup() -> None:
-    db.init_db()
-    # Purge uploads/outputs older than 1h left by earlier runs.
-    _purge_once()
-
-
-@app.on_event("startup")
-async def startup_periodic_purge() -> None:
-    global _purge_task
-    _purge_task = asyncio.create_task(_purge_loop())
-
-
-@app.on_event("shutdown")
-async def shutdown_periodic_purge() -> None:
-    if _purge_task is not None:
-        _purge_task.cancel()
-        try:
-            await _purge_task
-        except asyncio.CancelledError:
-            pass
 
 
 @app.get("/api")

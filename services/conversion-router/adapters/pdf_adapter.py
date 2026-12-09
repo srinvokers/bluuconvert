@@ -1,6 +1,6 @@
 """PDF conversions and manipulation via pypdf / pdfplumber / pypdfium2.
 
-Real capabilities, verified in this VM:
+Real capabilities, verified against the test suite:
 - PDF -> TXT: pypdf text extraction.
 - PDF -> PNG/JPG: pypdfium2 raster rendering (genuine rasterisation, not
   a text dump). One page -> one image; several pages -> a ZIP of images.

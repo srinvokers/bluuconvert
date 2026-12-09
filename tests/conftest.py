@@ -47,13 +47,13 @@ def load_app():
 def _test_db():
     """Create the SQLite tables before any test touches the DB.
 
-    The FastAPI startup handler (``@app.on_event("startup")``) normally
-    calls ``db.init_db()``, but tests build ``TestClient(app)`` without
-    entering it, so startup never runs — on a fresh checkout every
-    integration test failed with ``sqlite3.OperationalError: no such
-    table``. The DB/storage paths are already pointed at a temp dir
-    by the module-level env overrides above, so tests never touch the
-    repo's real ``jobs.db`` / ``storage/``.
+    The FastAPI lifespan handler (``_lifespan`` in ``apps/api/main.py``)
+    normally calls ``db.init_db()``, but tests build ``TestClient(app)``
+    without entering it, so startup never runs — on a fresh checkout
+    every integration test failed with ``sqlite3.OperationalError: no
+    such table``. The DB/storage paths are already pointed at a temp
+    dir by the module-level env overrides above, so tests never touch
+    the repo's real ``jobs.db`` / ``storage/``.
     """
     from apps.api.services import db
 

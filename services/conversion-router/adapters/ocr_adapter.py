@@ -38,8 +38,8 @@ from conversion_types.types import (
 from packages.shared.image_limits import check_image_dimensions
 
 OCR_MESSAGE = (
-    "OCR requires Tesseract, which is not installed in this VM. "
-    "Install tesseract-ocr (or run the OCR service via Docker) to enable it."
+    "OCR requires Tesseract, which is not installed in this deployment. "
+    "Install tesseract-ocr (or run the api Docker image, which bundles it) to enable it."
 )
 
 LANGS = "ind+eng"

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -83,15 +85,16 @@ async def create_conversion(
             status_code=getattr(exc, "status_code", 422), detail=str(exc)
         ) from exc
     job_id = new_file_id()
+    options = _options(quality, width, height, pages)
     db.create_job(job_id, stored["original_filename"], stored["source_format"],
-                  target_format, stored["size_bytes"])
+                  target_format, stored["size_bytes"], options=asdict(options))
     db.set_file_job(stored["file_id"], job_id)
     # _run is synchronous CPU-bound work (incl. OCR); run it in a
     # threadpool holding a conversion slot so the event loop stays
     # responsive and at most 4 conversions run at once (H2).
     async with CONVERSION_SEMAPHORE:
         return await asyncio.to_thread(
-            _run, job_id, stored, target_format, _options(quality, width, height, pages)
+            _run, job_id, stored, target_format, options
         )
 
 
@@ -116,13 +119,34 @@ async def retry_conversion(job_id: str):
         "storage_path": stored["input_storage_path"],
         "original_filename": job["original_filename"],
     }
+    # Re-run with the options the job was created with (quality /
+    # width / height / pages), not defaults: a retry of a resized
+    # conversion used to silently drop the resize. Jobs created
+    # before options were stored have no row value and fall back
+    # to defaults.
+    options = _stored_options(job)
     # Same as create: the conversion is synchronous CPU-bound work
     # (up to a 60s OCR / 120s LibreOffice job), so run it in a
     # threadpool holding a conversion slot — a retry must not bypass
     # the 4-slot limit or block the event loop.
     return await run_in_conversion_slot(
-        _run, job_id, stored_view, job["target_format"], ConversionOptions()
+        _run, job_id, stored_view, job["target_format"], options
     )
+
+
+def _stored_options(job: dict) -> ConversionOptions:
+    """ConversionOptions recorded on the job row, or defaults."""
+    raw = job.get("options")
+    if not raw:
+        return ConversionOptions()
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return ConversionOptions()
+    if not isinstance(data, dict):
+        return ConversionOptions()
+    allowed = {"quality", "width", "height", "pages", "dpi"}
+    return ConversionOptions(**{k: v for k, v in data.items() if k in allowed})
 
 
 @router.delete("/conversions/{job_id}")

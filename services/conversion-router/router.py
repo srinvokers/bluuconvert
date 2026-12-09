@@ -51,8 +51,8 @@ def route(
     if entry["status"] == "docker-required":
         if entry["engine"] == "ocr":
             raise ConversionNotSupported(
-                "OCR requires Tesseract, which is not installed in this VM. "
-                "Install tesseract-ocr (or run the OCR service via Docker) to enable it."
+                "OCR requires Tesseract, which is not installed in this deployment. "
+                "Install tesseract-ocr (or run the api Docker image, which bundles it) to enable it."
             )
         raise ConversionNotSupported(
             f"{source_format} -> {target_format} is not available in this "

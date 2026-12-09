@@ -10,6 +10,9 @@ import pypdf
 from fastapi import APIRouter
 
 from conversion_types import registry
+from packages.shared.magic import MAX_UPLOAD_BYTES
+
+from ..services import db
 
 router = APIRouter()
 
@@ -64,9 +67,17 @@ def capabilities() -> dict:
     return {
         "version": VERSION,
         "engines": engine_status(),
-        "queue": "in-memory (no Redis in this VM; jobs are processed synchronously)",
+        # No queue: jobs run synchronously in-process (there is no
+        # Redis worker and no in-memory queue — the old queue facade
+        # was deleted). "limits" reports the configured values, not
+        # hardcoded ones, so they stay true when MAX_FILE_MB or
+        # RETENTION_HOURS are overridden.
+        "queue": "none (jobs are processed synchronously in-process)",
         "storage": "local disk under storage/ (uploads/outputs), SQLite jobs.db",
-        "limits": {"max_upload_bytes": 25 * 1024 * 1024, "file_ttl_seconds": 3600},
+        "limits": {
+            "max_upload_bytes": MAX_UPLOAD_BYTES,
+            "file_ttl_seconds": int(db.retention_hours() * 3600),
+        },
         "supported_pairs": sorted(registry.SUPPORTED),
         "docker_required_pairs": sorted(registry.DOCKER_REQUIRED),
     }

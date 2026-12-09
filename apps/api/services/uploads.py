@@ -80,8 +80,29 @@ def output_download_url(file_id: str) -> str:
     return f"/api/v1/files/{file_id}/download"
 
 
+def upload_spool_size(upload: UploadFile) -> int:
+    """Best-effort uploaded size in bytes without reading the body.
+
+    Seeks the spool to the end and back; 0 when that is unavailable
+    (the stored size is authoritative once validation succeeds).
+    Used for the total-size quota pre-check before files are stored.
+    """
+    try:
+        f = upload.file
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(0)
+        return size
+    except Exception:
+        return 0
+
+
 def job_view(job: dict) -> dict:
     out = get_output_for_job(job["id"]) if job else None
+    return _job_view_with_output(job, out)
+
+
+def _job_view_with_output(job: dict, out: dict | None) -> dict:
     view = {
         "id": job["id"],
         "status": job["status"],
@@ -101,6 +122,16 @@ def job_view(job: dict) -> dict:
         view["output_filename"] = None
         view["download_url"] = None
     return view
+
+
+def job_views(jobs: list[dict]) -> list[dict]:
+    """Job views for a list of jobs with one output lookup (N+1 fix).
+
+    ``job_view`` issues one DB query per job for its output file;
+    this fetches all outputs in a single query instead.
+    """
+    outputs = db.get_output_files_for_jobs([j["id"] for j in jobs])
+    return [_job_view_with_output(j, outputs.get(j["id"])) for j in jobs]
 
 
 def get_output_for_job(job_id: str) -> dict | None:

@@ -1,8 +1,10 @@
 """Format registry: every source -> target pair OpenConvert knows about.
 
-``status`` is ``"supported"`` when this VM can do it honestly, or
-``"docker-required"`` when it needs a service this VM does not run
-(LibreOffice/Gotenberg via Docker, or Tesseract for OCR).
+``status`` is ``"supported"`` when this deployment can do it honestly,
+or ``"docker-required"`` when it needs a service this deployment does
+not run (currently unused: every pair is supported, since the api
+Docker image bundles LibreOffice and Tesseract and a bare install is
+expected to provide them too).
 """
 
 FORMATS = [
@@ -31,16 +33,14 @@ FORMATS = [
     {"source": "xlsx", "target": "csv", "engine": "spreadsheet", "status": "supported"},
     # Plain text out of Office docs — supported
     {"source": "docx", "target": "txt", "engine": "office", "status": "supported"},
-    # Office -> PDF via headless LibreOffice, enabled by the user on
-    # 2026-12-08. LibreOffice 24.2.7.2 is installed in this VM (verified);
-    # in Docker/production the same pairs use the LibreOffice bundled
-    # in the api image.
+    # Office -> PDF via headless LibreOffice. In Docker/production
+    # the same pairs use the LibreOffice bundled in the api image.
     {"source": "docx", "target": "pdf", "engine": "office", "status": "supported"},
     {"source": "xlsx", "target": "pdf", "engine": "office", "status": "supported"},
     {"source": "pptx", "target": "pdf", "engine": "office", "status": "supported"},
-    # OCR via Tesseract 5.3.4 (installed in this VM 2026-12-08, langs
-    # eng+ind+osd) + pytesseract; in Docker/production the same pairs
-    # go through the OCR service.
+    # OCR via Tesseract + pytesseract (langs eng+ind+osd); in
+    # Docker/production the same pairs use the Tesseract bundled in
+    # the api image.
     {"source": "jpg", "target": "txt", "engine": "ocr", "status": "supported"},
     {"source": "png", "target": "txt", "engine": "ocr", "status": "supported"},
     {"source": "pdf", "target": "txt-ocr", "engine": "ocr", "status": "supported"},

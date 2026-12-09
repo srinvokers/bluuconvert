@@ -46,11 +46,11 @@ def ensure_services_loaded() -> dict:
     out["conversion_types"] = load_package(
         "conversion_types", root / "packages" / "conversion-types"
     )
-    for name, sub in (
-        ("conversion_router", "services/conversion-router"),
-        ("pdf_engine", "services/pdf-engine"),
-        ("image_engine", "services/image-engine"),
-        ("ocr_engine", "services/ocr-engine"),
-    ):
-        out[name] = load_package(name, root / sub)
+    # Only conversion-router is loaded: the pdf/image/ocr engine
+    # facades (services/{pdf,image,ocr}-engine) were thin re-exports
+    # of the adapters that nothing imported, so they were deleted;
+    # the adapters are reached via conversion_router.adapters.
+    out["conversion_router"] = load_package(
+        "conversion_router", root / "services" / "conversion-router"
+    )
     return out

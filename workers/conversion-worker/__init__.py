@@ -1,1 +1,0 @@
-"""Conversion worker package."""

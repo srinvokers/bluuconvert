@@ -75,7 +75,8 @@ def init_db() -> None:
                 error_message TEXT,
                 created_at TEXT NOT NULL,
                 completed_at TEXT,
-                expires_at TEXT
+                expires_at TEXT,
+                options TEXT
             );
             CREATE TABLE IF NOT EXISTS conversion_files (
                 id TEXT PRIMARY KEY,
@@ -89,17 +90,33 @@ def init_db() -> None:
             );
             """
         )
+        # Migration for DBs created before the `options` column
+        # existed (retry needs the original conversion options):
+        # add it if missing, ignore if already there.
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(conversion_jobs)")]
+        if "options" not in cols:
+            conn.execute("ALTER TABLE conversion_jobs ADD COLUMN options TEXT")
 
 
 def create_job(job_id: str, original_filename: str, source_format: str,
-               target_format: str, file_size: int, user_id: str | None = None) -> dict:
+               target_format: str, file_size: int, user_id: str | None = None,
+               options: dict | None = None) -> dict:
+    """Create a job row.
+
+    ``options`` (quality/width/height/pages) is stored as JSON so a
+    retry re-runs with the same options the job was created with,
+    instead of silently falling back to defaults.
+    """
+    import json
+
     now = _utcnow()
     expires = (datetime.now(timezone.utc) + timedelta(hours=retention_hours())).isoformat()
     with _connect() as conn:
         conn.execute(
-            "INSERT INTO conversion_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO conversion_jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (job_id, user_id, original_filename, source_format, target_format,
-             file_size, "pending", None, None, now, None, expires),
+             file_size, "pending", None, None, now, None, expires,
+             json.dumps(options) if options is not None else None),
         )
     return get_job(job_id)
 
@@ -162,6 +179,30 @@ def get_output_file_for_job(job_id: str) -> dict | None:
             (job_id,),
         ).fetchone()
     return dict(row) if row else None
+
+
+def get_output_files_for_jobs(job_ids: list[str]) -> dict[str, dict]:
+    """Output file rows for many jobs in one query (job-list N+1 fix).
+
+    Returns ``{job_id: row}`` (latest output per job). Building the
+    job list used to issue one query per job; the list endpoint now
+    calls this once for the whole page.
+    """
+    if not job_ids:
+        return {}
+    placeholders = ",".join("?" for _ in job_ids)
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM conversion_files WHERE job_id IN (" + placeholders + ")"
+            " AND output_storage_path IS NOT NULL"
+            " ORDER BY created_at DESC",
+            job_ids,
+        ).fetchall()
+    out: dict[str, dict] = {}
+    for row in rows:
+        d = dict(row)
+        out.setdefault(d["job_id"], d)
+    return out
 
 
 def set_file_job(file_id: str, job_id: str) -> None:

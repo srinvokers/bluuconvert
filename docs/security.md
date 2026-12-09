@@ -24,17 +24,35 @@ extension or client-sent MIME type:
 | CSV / TXT | printable text, no NUL bytes |
 
 A file whose magic bytes don't match a supported type is rejected
-with `400` before any parser touches it. See
+with `422` before any parser touches it. See
 `tests/unit/test_magic_bytes.py` and `tests/integration/test_api_conversions.py`
-(`corrupt.bin` is rejected).
+(`corrupt.bin` is rejected). BMP detection requires a real BMP
+header (14-byte file header + DIB header + sane data offset), not
+just the 2-byte `BM` prefix, so a text file starting with "BM"
+does not pass as a bitmap. Text detection accepts UTF-8, with a
+latin-1 fallback for legacy-encoded CSV/TXT (printable characters
+only, no NUL bytes), so a latin-1 CSV is not rejected at upload.
 
-### 2. Size limit
+### 2. Size limits
 
 Uploads over `MAX_FILE_MB` (default 25) are rejected with `413`.
 The body is read in chunks and the read aborts just past the limit,
 so a multi-GB body is rejected without buffering it all into RAM
 (see `apps/api/services/uploads.py`). The limit is enforced in the
 API layer, not only in the reverse proxy.
+
+Multi-file requests have a total-input cap on top of the per-file
+cap: a batch conversion or a PDF merge whose inputs total over
+`MAX_TOTAL_INPUT_MB` (default 100 MB) is rejected with `413`
+before any conversion runs (see `apps/api/routers/batch.py`,
+`apps/api/routers/pdf_ops.py`).
+
+Office files (docx/xlsx/pptx) are ZIP containers, so the central
+directory is inspected before LibreOffice or any parser reads the
+file: at most 1000 entries, at most 200 MB uncompressed in total,
+and a compression ratio of at most 100:1 — a zip bomb (or a
+corrupt container) is rejected with `422` (see
+`packages/validators/files.py`).
 
 ### 3. Randomized filenames
 
@@ -47,10 +65,11 @@ predictable URLs.
 ### 4. No shell execution on uploads, except the guarded LibreOffice path
 
 Conversion is done only through in-process libraries (Pillow, pypdf,
-openpyxl) or the Gotenberg HTTP API. Uploaded files are **never**
-executed and never used as a shell command. The one exception, enabled
-by the user on 2026-12-08, is headless LibreOffice for Office → PDF
-(`services/conversion-router/adapters/office_adapter.py`):
+openpyxl, openpyxl/python-docx for Office text) or the guarded
+LibreOffice subprocess below. Uploaded files are **never**
+executed and never used as a shell command. The one exception,
+enabled by the user on 2026-12-08, is headless LibreOffice for
+Office → PDF (`services/conversion-router/adapters/office_adapter.py`):
 
 - `subprocess.run` with a fixed argument list, `shell=False`; the
   user-supplied filename never reaches the command line (the file is
@@ -65,8 +84,10 @@ by the user on 2026-12-08, is headless LibreOffice for Office → PDF
   before it is accepted; failures return an error, never a fake PDF.
 - Headless `--convert-to pdf` does not execute document macros.
 
-In Docker/production, Office → PDF goes through Gotenberg instead and
-this local subprocess path is not used.
+In Docker/production, Office → PDF uses the same guarded
+subprocess path — the api image bundles LibreOffice, so there is no
+separate conversion service (no Gotenberg; the code has no clients
+for it).
 
 OCR is a second guarded subprocess path: `pytesseract` invokes the
 `tesseract` binary with a fixed argument list (`shell=False`, fixed
@@ -74,8 +95,9 @@ OCR is a second guarded subprocess path: `pytesseract` invokes the
 blank input yields an error, never invented text. Each Tesseract call
 is bounded by a per-call timeout (env `OPENCONVERT_OCR_TIMEOUT`,
 default 60s, clamped to 5–600s), and OCR of a PDF is capped at 100
-pages. Tesseract itself is an apt install in this VM and does not
-persist across restarts (see `docs/deployment.md`).
+pages. In the Docker image Tesseract is installed in the image; on a
+bare VM it is an apt install that may not survive a VM reset (see
+`docs/deployment.md`).
 
 ### 5. Temporary-file cleanup
 
@@ -87,7 +109,9 @@ persist across restarts (see `docs/deployment.md`).
   (`apps/api/main.py`, `apps/api/services/db.py`).
 - Deleting a job (`DELETE /api/v1/conversions/{id}`)
   deletes its files immediately.
-- Downloads of cleaned-up jobs return `404`, never a stale file.
+- Downloads of cleaned-up jobs return `410` when the record still
+  exists but the file is gone (`404` only when the id is unknown),
+  never a stale file.
 
 ### 6. HTTP headers
 
@@ -109,19 +133,22 @@ rate_limit.py`): 10 upload POSTs per minute per IP (HTTP 429 over
 the limit) on `POST /api/v1/files/upload`, `/conversions`,
 `/conversions/batch`, `/images/*` and `/pdf/*`, plus a cap of 4
 concurrent conversions. It is process-local and resets on restart;
-in multi-replica production, still put the API behind a reverse
-proxy (e.g. Caddy/nginx) with per-IP rate limits on
+stale per-IP entries are pruned on every check and the number of
+tracked IPs is capped, so the limiter state cannot grow without
+bound. In multi-replica production, still put the API behind a
+reverse proxy (e.g. Caddy/nginx) with per-IP rate limits on
 `POST /api/v1/*`, and/or add a Redis-backed limiter (e.g.
 `slowapi`).
 
 ### 8. Secrets
 
-- Database passwords come from `.env` (see `.env.example`);
-  `docker-compose.yml` has no default password and fails if
-  `POSTGRES_PASSWORD` is unset. `.env` is gitignored and must never
-  be committed. (There is no `SECRET_KEY` in this project: nothing
-  uses one, so it was removed from compose and `.env.example`
-  rather than kept as dead config.)
+There is no database password in this project: job metadata lives
+in SQLite (no database server), and `docker-compose.yml` defines no
+`POSTGRES_PASSWORD` or `DATABASE_URL` — the Postgres config was
+removed entirely in PR #1 (2026-12-09). `.env` is gitignored and
+must never be committed. (There is no `SECRET_KEY` in this project:
+nothing uses one, so it was removed from compose and `.env.example`
+rather than kept as dead config.)
 - No credentials are logged. Upload contents are never logged.
 
 ## Audit findings (Phase 5, 2026-12-09)
@@ -150,7 +177,7 @@ based only. A secrets scan of the repo and full git history
 | M4 | Medium | Missing CSP, HSTS, Permissions-Policy headers | Fixed — all three added in `SecureHeadersMiddleware` |
 | M5 | Medium | LibreOffice profile had no macro-security setting; "macros never run" rested on headless behaviour alone | Fixed — per-job profile sets `MacroSecurityLevel` 3 (highest); conversions re-verified |
 | M6 | Medium | Library exception strings (temp paths, LibreOffice stderr) returned to clients verbatim | Fixed — generic client messages; full detail server-side logs only |
-| M7 | Medium | `POSTGRES_PASSWORD` defaulted to public `change-me`; `SECRET_KEY` was dead config | Fixed — compose fails if unset; `SECRET_KEY` removed; `DATABASE_URL` now derives from `POSTGRES_PASSWORD` instead of its own `change-me` default |
+| M7 | Medium | `POSTGRES_PASSWORD` defaulted to public `change-me`; `SECRET_KEY` was dead config | Fixed at the time — compose failed if unset; `SECRET_KEY` removed. Superseded 2026-12-09 (PR #1): Postgres was removed from compose entirely, so no `POSTGRES_PASSWORD` / `DATABASE_URL` exists anymore |
 | L1 | Low | `GET /docs` and `/openapi.json` are public | Accepted risk — no secrets in the schema; disable docs in production if the API is exposed |
 | L2 | Low | Oversize returned 422, docs said 413 | Fixed — oversize now returns 413 |
 | L3 | Low | Unguarded `int()` on `OPENCONVERT_OFFICE_TIMEOUT` crashed startup on a bad value | Fixed — clamped-parse, bad value falls back to 120 |
