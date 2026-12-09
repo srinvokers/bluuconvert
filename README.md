@@ -1,31 +1,81 @@
 # OpenConvert
 
-Self-hosted file conversion: upload a file, pick a target format, download
-the result. Images, PDFs, and spreadsheets — with Office → PDF via
-headless LibreOffice.
+Free, self-hosted, all-in-one document conversion. Upload a file, pick a
+target format, download the result. No accounts, no watermarks, no paid APIs.
 
-## What it is
+[![CI](https://github.com/srinvokers/openconvert/actions/workflows/ci.yml/badge.svg)](https://github.com/srinvokers/openconvert/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Contributors](https://img.shields.io/github/contributors/srinvokers/openconvert)](https://github.com/srinvokers/openconvert/graphs/contributors)
+[![Stars](https://img.shields.io/github/stars/srinvokers/openconvert)](https://github.com/srinvokers/openconvert/stargazers)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-- **API** — FastAPI (`apps/api`), endpoints under `/api/v1` (see `docs/api.md`).
-- **Web UI** — Next.js 15 (`apps/web`): drag-and-drop upload, format picker, job cards.
-- **Static fallback frontend** — a plain HTML/JS page served by the API at `/`,
-  so the service works with no build step and no Node.
-- **Conversions** — Pillow (images), pypdf/pdfplumber (PDF tools),
-  openpyxl (spreadsheets), headless LibreOffice (Office → PDF, enabled
-  2026-12-08; bundled in the api Docker image for production).
+## Screenshots
 
-## Quick start (this VM)
+![OpenConvert homepage: drag-and-drop upload, popular conversions, format categories](docs/screenshots/home.png)
 
-Docker, Postgres, Redis, and Gotenberg are **not available**
-in this development VM (verified 2026-12-08: `docker: command not
-found`, no `psql`/`redis-server` binaries). The local flow uses a
-Python venv + SQLite and runs everything. Office → PDF
-runs via the locally installed headless LibreOffice 24.2.7.2, and OCR
-runs via Tesseract 5.3.4 (langs eng/ind) — see `docs/deployment.md`
-for the reinstall step after a VM restart.
+<details>
+<summary>Full homepage</summary>
+
+![OpenConvert full homepage](docs/screenshots/home-full.png)
+
+</details>
+
+## Features
+
+- **Images** — convert, resize, and compress JPG, PNG, WEBP, GIF, BMP, TIFF (Pillow, with decompression-bomb limits).
+- **PDF tools** — merge, split, compress, rotate, extract text, images, and pages, watermark, page numbers, and OCR to searchable PDF.
+- **Office to PDF** — DOCX, XLSX, PPTX via headless LibreOffice, with macro security locked down and output validated as a real PDF.
+- **OCR** — image to text and scanned PDF to searchable PDF via Tesseract (English and Indonesian).
+- **Spreadsheets** — CSV and XLSX conversion, including real tables in PDF to DOCX reconstruction where detectable.
+- **Batch** — convert up to 10 files at once and download one ZIP.
+- **Jobs** — job list with status, retry for failed jobs, and 1-hour retention with automatic cleanup.
+- **Safety built in** — magic-byte validation, 25 MB per-file limit, 100 MB batch total, rate limiting (10 uploads/min/IP), and security headers. See `docs/security.md`.
+- **Two frontends** — a Next.js 15 app (drag-and-drop, dark mode, Indonesian/English) and a plain HTML/JS fallback served by the API at `/`, so the service works with no build step.
+
+## Tech stack
+
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.165.2-009688?logo=fastapi&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-15.5.28-black?logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-19.3.1-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4.16-06B6D4?logo=tailwindcss&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+![pytest](https://img.shields.io/badge/pytest-9.2.0-0A9EDC?logo=pytest&logoColor=white)
+![Tesseract OCR](https://img.shields.io/badge/Tesseract_OCR-5.x-lightgrey)
+![LibreOffice](https://img.shields.io/badge/LibreOffice-bundled-lightgrey)
+![Pillow](https://img.shields.io/badge/Pillow-13.0.0-lightgrey)
+![pypdf](https://img.shields.io/badge/pypdf-7.3.1-lightgrey)
+![openpyxl](https://img.shields.io/badge/openpyxl-3.1.5-lightgrey)
+
+| Layer | Technology |
+| --- | --- |
+| API | FastAPI + Uvicorn + Pydantic (Python 3.12) |
+| Web | Next.js 15 + React 19 + TypeScript + Tailwind CSS |
+| Conversions | Pillow, pypdf, pdfplumber, openpyxl, python-docx, python-pptx, Tesseract OCR, LibreOffice |
+| Storage | SQLite (job records) + local disk (uploads/outputs), one named Docker volume |
+| Shipping | Docker + Docker Compose (api + web only) |
+
+## Quick start
+
+### Docker (recommended)
 
 ```bash
-cd ~/workspace/openconvert
+cp .env.example .env   # optional; defaults work out of the box
+docker compose up --build -d
+# API: http://localhost:8000, Web: http://localhost:3000
+```
+
+Verified 2026-12-09: both images build, the api container becomes
+healthy, the web serves 200, and PNG to JPG + DOCX to PDF conversions
+complete through the containerized API. See `docs/deployment.md` for
+backups and monitoring.
+
+### Local development
+
+```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r apps/api/requirements.txt
@@ -34,13 +84,15 @@ uvicorn apps.api.main:app --reload --port 8000
 # Interactive API docs:  http://localhost:8000/docs
 ```
 
-Next.js dev frontend (needs Node):
-
 ```bash
 cd apps/web
 npm install
 npm run dev        # http://localhost:3000
 ```
+
+OCR needs Tesseract installed (`tesseract-ocr`, `tesseract-ocr-eng`,
+`tesseract-ocr-ind`); Office to PDF needs LibreOffice. In Docker both
+are bundled in the api image.
 
 Try it:
 
@@ -49,80 +101,88 @@ curl -F "file=@tests/fixtures/sample.jpg" -F "target_format=png" \
   http://localhost:8000/api/v1/conversions
 ```
 
-## Production (Docker host)
-
-```bash
-cp .env.example .env   # optional; defaults work out of the box
-docker compose up --build -d
-# API: http://localhost:8000, Web: http://localhost:3000
-```
-
-See `docs/deployment.md` for backups and monitoring.
-
 ## Tests
 
 ```bash
 python tests/fixtures/generate_fixtures.py
 pytest -v
-# Latest run (2026-12-09): 172 passed, 0 failed
+# Latest run (2026-12-09, api container): 198 passed
+```
+
+```bash
+cd apps/web
+npx tsc --noEmit
+npm run build
 ```
 
 Fixtures are real files generated by `tests/fixtures/generate_fixtures.py`
-(Pillow, reportlab, openpyxl) — see `docs/` for what each contains.
+(Pillow, reportlab, openpyxl).
 
-## Limitations (honest)
+## Current limits
 
-- **No Docker in this VM**, so `docker compose` was written but never run
-  here. The compose file runs api + web only (SQLite + local disk —
-  no Postgres/Redis/Gotenberg).
-- **Office → PDF (DOCX/XLSX/PPTX) works in the VM** via headless
-  LibreOffice 24.2.7.2, enabled by the user on 2026-12-08. Safeguards:
-  no shell, per-job profile dir, 120s timeout, PDF output validation.
-  In Docker/production it runs via the LibreOffice bundled in the api image.
-- **No rate limiting yet** — see `docs/security.md` §7.
-- **OCR works in the VM** via Tesseract 5.3.4 (installed via apt
-  2026-12-08, langs eng/ind). Caveat: apt installs do not persist
-  across VM restarts — reinstall with the command in
-  `docs/deployment.md`, or OCR returns 501 until then.
-- **PDF tools added in Phase 3** — watermark, page numbers, extract
-  pages, delete pages, extract images (`POST /api/v1/pdf/...`).
-- **Phase 4 (2026-12-08)** — batch conversions
-  (`POST /api/v1/conversions/batch`: several files, one target, one
-  ZIP download, per-file failure reporting); job list
-  (`GET /api/v1/conversions`, status filter + pagination) with a
-  dashboard in the static frontend and retry for failed jobs
-  (`POST /api/v1/conversions/{id}/retry`); OCR timeout
-  (`OPENCONVERT_OCR_TIMEOUT`, default 60s) with clean failure, and
-  conversions run in a threadpool so a long OCR does not block other
-  requests; PDF→DOCX now keeps real tables where pdfplumber finds
-  them (XLSX/PPTX improved too) — still best-effort, see
-  `docs/supported-formats.md`.
-- **Phase 5 (2026-12-08)** — security audit: 18 findings, 16 fixed
-  (rate limiting, image-bomb limits, streaming size checks, security
-  headers); load test ~0.32 req/s on this VM, max 4 concurrent
-  conversions recommended — see `docs/security.md` and
-  `docs/deployment.md`.
-- **Phase 6 (2026-12-09)** — Next.js 14.2.35 → 15.5.28 and React 18 →
-  19.3.1 (fixes audit finding H3: CVE-2026-96889 / CVE-2026-94482).
-  No source-code changes needed; `npm run build` and `tsc` pass and
-  the homepage serves 200.
-- Jobs run **synchronously in-request** in the VM (no Redis worker):
-  each conversion runs in a threadpool via `asyncio.to_thread`, so the
-  event loop stays responsive, but there is no background queue yet.
+- 25 MB per file; 100 MB total per batch; max 10 files per batch.
+- Max 4 concurrent conversions (at most 2 heavy-engine jobs at a time
+  is recommended — see `docs/deployment.md` for the load-test numbers).
+- Files and job records are kept for 1 hour (`RETENTION_HOURS`), then
+  deleted automatically.
+- Single-host deployment: SQLite + local disk. Scale past one host
+  with shared/object storage first.
+- PDF to DOCX/XLSX/PPTX reconstruction is best-effort; see
+  `docs/supported-formats.md` for the verified format matrix.
+
+## Project structure
+
+```
+apps/api/        FastAPI app (routers, services, jobs)
+apps/web/        Next.js 15 frontend (src/app, src/components, src/lib)
+services/        conversion router + adapters
+packages/        shared types, validators, storage, magic-byte checks
+workers/         cleanup worker (jobs run synchronously in-request)
+tests/           unit + integration tests with real fixtures
+docs/            architecture, API, security, formats, deployment
+```
 
 ## Docs
 
-- `docs/architecture.md` — components, router/adapters, SQLite vs Postgres, queue fallback
+- `docs/architecture.md` — components, router/adapters, storage, queue notes
 - `docs/api.md` — every endpoint with request/response examples
-- `docs/security.md` — magic bytes, size limits, randomized filenames, cleanup
+- `docs/security.md` — threat model, controls, and the Phase 5 audit findings
 - `docs/supported-formats.md` — format-pair matrix with verification status
-- `docs/deployment.md` — venv run, uvicorn, Next dev, Docker Compose, backups
+- `docs/deployment.md` — Docker production, backups, monitoring, load test
+
+## Contributing
+
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
+first — it covers setup, tests, and the pull-request workflow.
+
+## Contributors
+
+Thanks to everyone who has contributed to OpenConvert.
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://github.com/srinvokers">
+        <img src="https://github.com/srinvokers.png" width="80" alt="srinvokers" /><br />
+        <b>srinvokers</b>
+      </a><br />Creator and maintainer
+    </td>
+    <td align="center">
+      <a href="https://github.com/minaverse">
+        <img src="https://github.com/minaverse.png" width="80" alt="minaverse" /><br />
+        <b>minaverse</b>
+      </a><br />Code review (PR #1)
+    </td>
+  </tr>
+</table>
+
+See the full list on the [contributors page](https://github.com/srinvokers/openconvert/graphs/contributors).
 
 ## Dependency licenses
 
 Versions are the ones pinned in `apps/api/requirements.txt` and
 `apps/web/package.json`; licenses were read from the installed package
-metadata in `.venv` (2026-12-08) where available.
+metadata where available.
 
 | Dependency | Version | License | Purpose |
 | --- | --- | --- | --- |
@@ -145,4 +205,5 @@ metadata in `.venv` (2026-12-08) where available.
 
 ## License
 
-MIT (project code). Third-party dependencies keep their own licenses above.
+MIT — see [LICENSE](LICENSE). Third-party dependencies keep their own
+licenses (table above).
