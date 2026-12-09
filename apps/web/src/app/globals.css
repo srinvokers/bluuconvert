@@ -3,3 +3,12 @@
 @tailwind utilities;
 html { scroll-behavior: smooth; }
 body { @apply bg-white text-gray-900 dark:bg-gray-950 dark:text-gray-100; }
+
+/* Visible keyboard focus on every interactive element (buttons,
+   inputs, selects, links and the dropzone): the default outline is
+   too faint on this palette, so draw a consistent blue ring. */
+:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+}

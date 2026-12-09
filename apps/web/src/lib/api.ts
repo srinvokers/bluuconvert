@@ -4,13 +4,21 @@ export const API_BASE =
   (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_API_URL) ||
   'http://localhost:8000';
 
+/** Server upload limit (MAX_FILE_MB, default 25 MB): files over this
+ * are rejected client-side, before any upload, with a clear message. */
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+/** Max resize side in px (server limit, see images router). */
+export const MAX_RESIZE_SIDE_PX = 4096;
+
 /** One entry of GET /api/v1/formats: `{source, target, engine, status}`. */
 export interface FormatInfo { source: string; target: string; engine: string; status: string; }
 export interface FormatsResponse { formats?: FormatInfo[]; [k: string]: unknown; }
 export interface CapabilitiesResponse { conversions?: Record<string, string[]>; supported_pairs?: Array<[string, string]>; [k: string]: unknown; }
 export interface ConversionJob {
   id: string; status: string; source_format?: string; target_format?: string;
-  download_url?: string | null; error?: string | null; message?: string | null;
+  download_url?: string | null; output_filename?: string | null;
+  error?: string | null; message?: string | null;
   filename?: string; created_at?: string; [k: string]: unknown;
 }
 export interface HealthResponse { status: string; [k: string]: unknown; }

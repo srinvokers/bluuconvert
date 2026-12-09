@@ -1,12 +1,12 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, RefreshCw, Shield, Zap, Globe, X } from 'lucide-react';
 import UploadDropzone from '@/components/UploadDropzone';
 import ConversionSelector from '@/components/ConversionSelector';
 import JobCard from '@/components/JobCard';
 import ThemeToggle from '@/components/ThemeToggle';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
-import { api, extOf, formatBytes, FALLBACK_FORMATS, POPULAR_CONVERSIONS, pairsFromFormats } from '@/lib/api';
+import { api, extOf, formatBytes, FALLBACK_FORMATS, POPULAR_CONVERSIONS, pairsFromFormats, MAX_UPLOAD_BYTES, MAX_RESIZE_SIDE_PX } from '@/lib/api';
 import type { ConversionJob } from '@/lib/api';
 import { getDict, type Lang } from '@/lib/i18n';
 
@@ -24,7 +24,14 @@ export default function Home() {
   const [width, setWidth] = useState('');
   const [height, setHeight] = useState('');
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(0);
+  // Honest progress: the old bar jumped 10 -> 70 -> 100 by poll
+  // count, which faked knowledge of how far along the server was.
+  // Instead show elapsed time + the live job status, with an
+  // indeterminate bar (no fake percentage).
+  const [elapsed, setElapsed] = useState(0);
+  const [liveStatus, setLiveStatus] = useState('');
+  const startedAtRef = useRef<number | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [job, setJob] = useState<ConversionJob | null>(null);
   const [error, setError] = useState('');
   const [history, setHistory] = useState<ConversionJob[]>([]);
@@ -74,26 +81,70 @@ export default function Home() {
     });
   }, []);
 
+  const removeFromHistory = useCallback((id: string) => {
+    setHistory((prev) => {
+      const next = prev.filter((x) => x.id !== id);
+      try { localStorage.setItem('oc-history', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+    setJob((cur) => (cur && cur.id === id ? null : cur));
+  }, []);
+
+  // Client-side size gate: reject files over the 25 MB server limit
+  // before any upload, with a clear message.
+  const handleFile = useCallback((f: File) => {
+    if (f.size > MAX_UPLOAD_BYTES) {
+      setFile(null); setTarget(''); setJob(null);
+      setError(t.fileTooLarge);
+      return;
+    }
+    setFile(f); setTarget(''); setJob(null); setError('');
+  }, [t]);
+
+  // Width/height are validated client-side (positive integers, max
+  // 4096/side — the server limit) with an inline message, instead
+  // of letting the server 422 after the upload.
+  const dimError = useMemo(() => {
+    for (const v of [width, height]) {
+      if (v === '') continue;
+      if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > MAX_RESIZE_SIDE_PX) return t.invalidDims;
+    }
+    return '';
+  }, [width, height, t]);
+
+  const stopTimer = useCallback(() => {
+    if (timerRef.current !== null) { clearInterval(timerRef.current); timerRef.current = null; }
+    startedAtRef.current = null;
+  }, []);
+
+  useEffect(() => () => stopTimer(), [stopTimer]);
+
   const doConvert = useCallback(async () => {
     if (!file) { setError(t.noFile); return; }
     if (!target) { setError(t.noTarget); return; }
-    setError(''); setBusy(true); setProgress(10); setJob(null);
+    if (dimError) { setError(dimError); return; }
+    setError(''); setBusy(true); setJob(null); setLiveStatus('');
+    startedAtRef.current = Date.now();
+    setElapsed(0);
+    timerRef.current = setInterval(() => {
+      if (startedAtRef.current !== null) {
+        setElapsed(Math.floor((Date.now() - startedAtRef.current) / 1000));
+      }
+    }, 500);
     try {
       const j = await api.convert(file, target, {
         quality: quality || undefined,
         width: width ? Number(width) : undefined,
         height: height ? Number(height) : undefined,
       });
-      setProgress(70);
+      setLiveStatus(j.status);
       // Poll until terminal (completed/failed) — bounded, 30s max.
       let current = j;
       for (let i = 0; i < 15; i++) {
         if (current.status === 'completed' || current.status === 'done' || current.status === 'success' || current.status === 'failed' || current.status === 'error') break;
         await new Promise((r) => setTimeout(r, 2000));
-        try { current = await api.getConversion(current.id); } catch { break; }
-        setProgress(Math.min(95, 70 + i * 2));
+        try { current = await api.getConversion(current.id); setLiveStatus(current.status); } catch { break; }
       }
-      setProgress(100);
       const done = { ...current, filename: file.name, source_format: source, target_format: target };
       setJob(done); pushHistory(done);
     } catch (e) {
@@ -101,8 +152,8 @@ export default function Home() {
       setError(msg);
       const failed: ConversionJob = { id: `local-${Date.now()}`, status: 'failed', error: msg, filename: file.name, source_format: source, target_format: target };
       setJob(failed); pushHistory(failed);
-    } finally { setBusy(false); }
-  }, [file, target, quality, width, height, source, t, pushHistory]);
+    } finally { stopTimer(); setBusy(false); }
+  }, [file, target, quality, width, height, source, t, pushHistory, dimError, stopTimer]);
 
   const filteredPopular = POPULAR_CONVERSIONS.filter(([a, b]) =>
     !query || `${a} ${b} ${a} to ${b} ${a} ke ${b}`.toLowerCase().includes(query.toLowerCase()));
@@ -135,7 +186,7 @@ export default function Home() {
         </section>
 
         <section id="convert" aria-label={t.navConvert} className="rounded-2xl border border-gray-200 p-4 dark:border-gray-700 md:p-6">
-          <UploadDropzone t={t} onFile={(f) => { setFile(f); setTarget(''); setJob(null); setError(''); setProgress(0); }} />
+          <UploadDropzone t={t} onFile={handleFile} />
           {file && (
             <div className="mt-4 rounded-xl bg-gray-50 p-4 dark:bg-gray-900" aria-label={t.fileLabel}>
               <div className="flex items-start justify-between gap-2">
@@ -159,26 +210,27 @@ export default function Home() {
                   </div>
                   <div>
                     <label htmlFor="width" className="mb-1 block text-sm font-medium">{t.width}</label>
-                    <input id="width" type="number" min={1} value={width} onChange={(e) => setWidth(e.target.value)} placeholder="auto" className="w-full rounded-lg border px-3 py-2 dark:border-gray-600 dark:bg-gray-800" />
+                    <input id="width" type="number" min={1} max={MAX_RESIZE_SIDE_PX} value={width} onChange={(e) => setWidth(e.target.value)} placeholder="auto" aria-invalid={!!dimError} className="w-full rounded-lg border px-3 py-2 dark:border-gray-600 dark:bg-gray-800" />
                   </div>
                   <div>
                     <label htmlFor="height" className="mb-1 block text-sm font-medium">{t.height}</label>
-                    <input id="height" type="number" min={1} value={height} onChange={(e) => setHeight(e.target.value)} placeholder="auto" className="w-full rounded-lg border px-3 py-2 dark:border-gray-600 dark:bg-gray-800" />
+                    <input id="height" type="number" min={1} max={MAX_RESIZE_SIDE_PX} value={height} onChange={(e) => setHeight(e.target.value)} placeholder="auto" aria-invalid={!!dimError} className="w-full rounded-lg border px-3 py-2 dark:border-gray-600 dark:bg-gray-800" />
                   </div>
                 </div>
               )}
-              <button type="button" onClick={doConvert} disabled={busy || !target}
+              {dimError && <p role="alert" className="mt-2 text-sm text-red-600">{dimError}</p>}
+              <button type="button" onClick={doConvert} disabled={busy || !target || !!dimError}
                 className="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 font-medium text-white disabled:opacity-50">
                 {busy && <RefreshCw className="h-4 w-4 animate-spin" aria-hidden />} {busy ? t.converting : t.convert}
               </button>
               {busy && (
-                <div className="mt-4" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={t.status}>
-                  <div className="h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"><div className="h-full bg-blue-600 transition-all" style={{ width: `${progress}%` }} /></div>
-                  <p className="mt-1 text-sm text-gray-500">{t.processing} {progress}%</p>
+                <div className="mt-4" role="status" aria-label={t.status}>
+                  <div className="h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"><div className="h-full w-full animate-pulse bg-blue-600" /></div>
+                  <p className="mt-1 text-sm text-gray-500">{t.processing}… · {elapsed}s{liveStatus ? ` · ${liveStatus}` : ''}</p>
                 </div>
               )}
               {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
-              {job && <div className="mt-4"><JobCard t={t} job={job} onRetry={doConvert} /></div>}
+              {job && <div className="mt-4"><JobCard t={t} job={job} onRetry={doConvert} onRemove={(j) => removeFromHistory(j.id)} /></div>}
             </div>
           )}
         </section>
@@ -189,15 +241,24 @@ export default function Home() {
           <input id="conv-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.searchPlaceholder}
             className="mt-3 w-full rounded-lg border px-3 py-2 dark:border-gray-600 dark:bg-gray-800" />
           <div className="mt-4 flex flex-wrap gap-2">
-            {filteredPopular.map(([a, b]) => (
-              <button key={`${a}-${b}`} type="button"
-                onClick={() => { document.getElementById('convert')?.scrollIntoView({ behavior: 'smooth' }); setTarget(b); }}
-                className="rounded-full border border-gray-300 px-3 py-1.5 text-sm uppercase hover:border-blue-500 hover:text-blue-600 dark:border-gray-600">
-                {a} → {b}
-              </button>
-            ))}
+            {filteredPopular.map(([a, b]) => {
+              // A chip is only meaningful for the file that is
+              // actually selected: disabled until a file is chosen,
+              // and never for a pair the file cannot convert to
+              // (setting such a target used to silently do nothing).
+              const enabled = !!file && source === a && availableTargets.includes(b);
+              return (
+                <button key={`${a}-${b}`} type="button" disabled={!enabled}
+                  title={!file ? t.pickFileFirst : undefined}
+                  onClick={() => { document.getElementById('convert')?.scrollIntoView({ behavior: 'smooth' }); setTarget(b); }}
+                  className="rounded-full border border-gray-300 px-3 py-1.5 text-sm uppercase hover:border-blue-500 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-gray-300 disabled:hover:text-inherit dark:border-gray-600">
+                  {a} → {b}
+                </button>
+              );
+            })}
             {filteredPopular.length === 0 && <p className="text-sm text-gray-500">—</p>}
           </div>
+          {!file && <p className="mt-2 text-sm text-gray-500">{t.pickFileFirst}</p>}
           <h3 className="mt-8 text-lg font-semibold">{t.categories}</h3>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <div className="rounded-xl border p-4 dark:border-gray-700"><p className="font-medium">{t.catImages}</p><p className="text-sm text-gray-500">JPG · PNG · WEBP · GIF · BMP · TIFF</p></div>
@@ -222,7 +283,7 @@ export default function Home() {
           </div>
           {history.length === 0 ? <p className="mt-3 text-gray-500">{t.historyEmpty}</p> : (
             <div className="mt-4 grid gap-3 md:grid-cols-2">
-              {history.map((j) => <JobCard key={j.id} t={t} job={j} />)}
+              {history.map((j) => <JobCard key={j.id} t={t} job={j} onRemove={(jj) => removeFromHistory(jj.id)} />)}
             </div>
           )}
         </section>

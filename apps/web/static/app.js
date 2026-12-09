@@ -31,7 +31,7 @@
   var DICT = {
     en: { navConvert:'Convert', navDashboard:'History', navFeatures:'Features', navPrivacy:'Privacy',
       heroTitle:'Convert files fast, free, and private', heroSub:'Images, documents and spreadsheets — converted in your browser, processed by the OpenConvert API. No sign-up, no watermarks.',
-      dropTitle:'Drag & drop your file here', dropSub:'or click to browse — JPG, PNG, WEBP, PDF, CSV, XLSX, TXT', browse:'Browse files',
+      dropTitle:'Drag & drop your file here', dropSub:'or click to browse — JPG, PNG, WEBP, PDF, CSV, XLSX, TXT · max 25 MB per file', browse:'Browse files',
       searchPlaceholder:'Search conversions, e.g. JPG to PNG…', popular:'Popular conversions', categories:'Format categories',
       catImages:'Images', catDocuments:'Documents', catSpreadsheets:'Spreadsheets',
       sourceFormat:'Source format', targetFormat:'Output format', chooseTarget:'Choose output format',
@@ -43,11 +43,12 @@
       f3t:'Free & open', f3d:'Open-source converter. No watermarks, no file-size paywall in this build.',
       privacyTitle:'Privacy', privacyBody:'Uploads are sent to the conversion API only to perform the conversion you asked for. Recent jobs are also listed from the server (job metadata only; files expire after 1 hour). Your own browser history is stored only in your browser (localStorage) — clear it any time.',
       footer:'OpenConvert — open-source file conversion.', noFile:'Choose a file first', noTarget:'Choose an output format first',
+      fileTooLarge:'File is too large — the limit is 25 MB per file',
       apiOffline:'API is offline — showing supported formats from the built-in list. Conversions will fail until the API is back.',
       clearHistory:'Clear history', refreshHistory:'Refresh', createdAt:'Created', theme:'Toggle theme', language:'Language', removeFile:'Remove file' },
     id: { navConvert:'Konversi', navDashboard:'Riwayat', navFeatures:'Fitur', navPrivacy:'Privasi',
       heroTitle:'Konversi file cepat, gratis, dan privat', heroSub:'Gambar, dokumen, dan spreadsheet — dikonversi lewat API OpenConvert. Tanpa daftar, tanpa watermark.',
-      dropTitle:'Seret & letakkan file Anda di sini', dropSub:'atau klik untuk memilih — JPG, PNG, WEBP, PDF, CSV, XLSX, TXT', browse:'Pilih file',
+      dropTitle:'Seret & letakkan file Anda di sini', dropSub:'atau klik untuk memilih — JPG, PNG, WEBP, PDF, CSV, XLSX, TXT · maks 25 MB per file', browse:'Pilih file',
       searchPlaceholder:'Cari konversi, mis. JPG ke PNG…', popular:'Konversi populer', categories:'Kategori format',
       catImages:'Gambar', catDocuments:'Dokumen', catSpreadsheets:'Spreadsheet',
       sourceFormat:'Format sumber', targetFormat:'Format output', chooseTarget:'Pilih format output',
@@ -59,11 +60,15 @@
       f3t:'Gratis & terbuka', f3d:'Konverter open-source. Tanpa watermark, tanpa batas ukuran berbayar di build ini.',
       privacyTitle:'Privasi', privacyBody:'Unggahan hanya dikirim ke API konversi untuk melakukan konversi yang Anda minta. Pekerjaan terakhir juga ditampilkan dari server (hanya metadata pekerjaan; file kedaluwarsa setelah 1 jam). Riwayat di browser Anda sendiri hanya tersimpan di browser Anda (localStorage) — hapus kapan saja.',
       footer:'OpenConvert — konversi file open-source.', noFile:'Pilih file terlebih dahulu', noTarget:'Pilih format output terlebih dahulu',
+      fileTooLarge:'File terlalu besar — batasnya 25 MB per file',
       apiOffline:'API sedang offline — menampilkan format dari daftar bawaan. Konversi akan gagal sampai API kembali.',
       clearHistory:'Hapus riwayat', refreshHistory:'Muat ulang', createdAt:'Dibuat', theme:'Ganti tema', language:'Bahasa', removeFile:'Hapus file' }
   };
 
   var lang = 'id', theme = 'light', file = null, target = '', busy = false;
+  // Server upload limit (MAX_FILE_MB, default 25 MB): files over this
+  // are rejected client-side, before any upload, with a clear message.
+  var MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
   var backendPairs = {}; // source -> targets, from GET /api/v1/formats
   var history = [];
   var serverJobs = null; // null = API list not loaded / failed -> use localStorage history
@@ -221,6 +226,12 @@
   }
 
   function setFile(f) {
+    // Client-side size gate, same as the Next.js app: reject files
+    // over the 25 MB server limit before any upload.
+    if (f && f.size > MAX_UPLOAD_BYTES) {
+      file = null; target = ''; showError(t('fileTooLarge')); $('result').hidden = true; setProgress(null);
+      $('workspace').hidden = true; updateTargetOptions(); return;
+    }
     file = f; target = ''; showError(''); $('result').hidden = true; setProgress(null);
     $('workspace').hidden = !f;
     if (!f) { updateTargetOptions(); return; }
