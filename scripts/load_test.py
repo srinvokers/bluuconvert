@@ -1,4 +1,4 @@
-"""OpenConvert load test (Phase 5) — stdlib + httpx only.
+"""BluuConvert load test (Phase 5) — stdlib + httpx only.
 
 Starts from a fixed mixed job list (image->PNG, PDF->TXT, DOCX->PDF via
 LibreOffice, image->TXT OCR, batch of 3 files -> TXT), runs them at a

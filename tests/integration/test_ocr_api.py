@@ -12,7 +12,7 @@ import re
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-TEXT = "Hello OpenConvert OCR"
+TEXT = "Hello BluuConvert OCR"
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 PDF_MAGIC = b"%PDF"
 
@@ -37,7 +37,7 @@ def _scanned_pdf_bytes() -> bytes:
     page1 = Image.new("RGB", (1200, 300), "white")
     ImageDraw.Draw(page1).text((40, 100), TEXT, fill="black", font=_font())
     page2 = Image.new("RGB", (1200, 300), "white")
-    ImageDraw.Draw(page2).text((40, 100), "OpenConvert Page Two", fill="black", font=_font())
+    ImageDraw.Draw(page2).text((40, 100), "BluuConvert Page Two", fill="black", font=_font())
     buf = io.BytesIO()
     page1.save(buf, "PDF", save_all=True, append_images=[page2])
     return buf.getvalue()
@@ -92,7 +92,7 @@ def test_image_to_txt_via_conversions(client):
     assert r.status_code in (200, 201), r.text
     dl = _download(client, r)
     assert dl.status_code == 200
-    assert "OpenConvert" in dl.content.decode("utf-8", errors="replace")
+    assert "BluuConvert" in dl.content.decode("utf-8", errors="replace")
 
 
 def test_pdf_to_txt_ocr_via_conversions(client):
@@ -100,7 +100,7 @@ def test_pdf_to_txt_ocr_via_conversions(client):
     assert r.status_code in (200, 201), r.text
     dl = _download(client, r)
     assert dl.status_code == 200
-    assert "OpenConvert" in dl.content.decode("utf-8", errors="replace")
+    assert "BluuConvert" in dl.content.decode("utf-8", errors="replace")
 
 
 def test_pdf_ocr_endpoint_returns_searchable_pdf(client):
@@ -117,16 +117,16 @@ def test_pdf_ocr_endpoint_returns_searchable_pdf(client):
     reader = PdfReader(io.BytesIO(dl.content))
     assert len(reader.pages) == 2
     extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
-    assert "OpenConvert" in extracted
+    assert "BluuConvert" in extracted
 
 
 def test_blank_image_conversion_fails(client):
     r = _convert(client, _blank_image_bytes(), "blank.png", "txt")
     assert 400 <= r.status_code < 600, r.text
-    assert "OpenConvert" not in r.text
+    assert "BluuConvert" not in r.text
 
 
 def test_corrupt_image_conversion_fails(client):
     r = _convert(client, b"this is not an image at all", "corrupt.png", "txt")
     assert 400 <= r.status_code < 600, r.text
-    assert "OpenConvert" not in r.text
+    assert "BluuConvert" not in r.text

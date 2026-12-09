@@ -1,8 +1,8 @@
-# OpenConvert — Security
+# BluuConvert — Security
 
 ## Threat model
 
-OpenConvert accepts arbitrary user-uploaded files and converts them.
+BluuConvert accepts arbitrary user-uploaded files and converts them.
 The main risks are: malicious files exploiting parsers, path
 traversal / overwrite via crafted filenames, disk exhaustion from
 large uploads, and converted output leaking another user's file.
@@ -77,7 +77,7 @@ Office → PDF (`services/conversion-router/adapters/office_adapter.py`):
 - A private LibreOffice user profile per conversion, so parallel jobs
   cannot share a profile lock. The profile sets macro security to its
   highest level (`MacroSecurityLevel` 3), so no document macro can run.
-- Hard timeout (default 120s, env `OPENCONVERT_OFFICE_TIMEOUT`,
+- Hard timeout (default 120s, env `BLUUCONVERT_OFFICE_TIMEOUT`,
   clamped to 5–600s; a bad value falls back to the default instead of
   crashing startup).
 - Output is validated as a real PDF (`%PDF-` magic, ≥1 page via pypdf)
@@ -93,7 +93,7 @@ OCR is a second guarded subprocess path: `pytesseract` invokes the
 `tesseract` binary with a fixed argument list (`shell=False`, fixed
 `ind+eng` language flag, server-generated temp file paths only);
 blank input yields an error, never invented text. Each Tesseract call
-is bounded by a per-call timeout (env `OPENCONVERT_OCR_TIMEOUT`,
+is bounded by a per-call timeout (env `BLUUCONVERT_OCR_TIMEOUT`,
 default 60s, clamped to 5–600s), and OCR of a PDF is capped at 100
 pages. In the Docker image Tesseract is installed in the image; on a
 bare VM it is an apt install that may not survive a VM reset (see
@@ -180,7 +180,7 @@ based only. A secrets scan of the repo and full git history
 | M7 | Medium | `POSTGRES_PASSWORD` defaulted to public `change-me`; `SECRET_KEY` was dead config | Fixed at the time — compose failed if unset; `SECRET_KEY` removed. Superseded 2026-12-09 (PR #1): Postgres was removed from compose entirely, so no `POSTGRES_PASSWORD` / `DATABASE_URL` exists anymore |
 | L1 | Low | `GET /docs` and `/openapi.json` are public | Accepted risk — no secrets in the schema; disable docs in production if the API is exposed |
 | L2 | Low | Oversize returned 422, docs said 413 | Fixed — oversize now returns 413 |
-| L3 | Low | Unguarded `int()` on `OPENCONVERT_OFFICE_TIMEOUT` crashed startup on a bad value | Fixed — clamped-parse, bad value falls back to 120 |
+| L3 | Low | Unguarded `int()` on `BLUUCONVERT_OFFICE_TIMEOUT` crashed startup on a bad value | Fixed — clamped-parse, bad value falls back to 120 |
 | L4 | Low | Docs claimed OCR had no timeout (stale since Phase 4) | Fixed — docs updated |
 | L5 | Low | `safe_basename` did not split `\` on POSIX | Fixed — backslashes normalised before `Path.name` |
 

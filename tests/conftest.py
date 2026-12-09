@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for OpenConvert tests.
+"""Shared pytest fixtures for BluuConvert tests.
 
 The backend app is imported lazily: if ``apps/api/main.py`` does not
 exist yet (parallel workers), integration tests are SKIPPED with a
@@ -16,8 +16,8 @@ import pytest
 # `apps.api.services.db` at module level, and `db.DB_PATH` is computed
 # at import time, so setting the env vars in a fixture would be too
 # late for them. `setdefault` lets a developer/CI override the paths.
-_TEST_ROOT = tempfile.mkdtemp(prefix="openconvert-tests-")
-os.environ.setdefault("OPENCONVERT_DB_PATH", os.path.join(_TEST_ROOT, "jobs.db"))
+_TEST_ROOT = tempfile.mkdtemp(prefix="bluuconvert-tests-")
+os.environ.setdefault("BLUUCONVERT_DB_PATH", os.path.join(_TEST_ROOT, "jobs.db"))
 os.environ.setdefault("STORAGE_PATH", os.path.join(_TEST_ROOT, "storage"))
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))

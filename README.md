@@ -1,23 +1,23 @@
-# OpenConvert
+# BluuConvert
 
 Free, self-hosted, all-in-one document conversion. Upload a file, pick a
 target format, download the result. No accounts, no watermarks, no paid APIs.
 
-[![CI](https://github.com/srinvokers/openconvert/actions/workflows/ci.yml/badge.svg)](https://github.com/srinvokers/openconvert/actions/workflows/ci.yml)
+[![CI](https://github.com/srinvokers/bluuconvert/actions/workflows/ci.yml/badge.svg)](https://github.com/srinvokers/bluuconvert/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Contributors](https://img.shields.io/github/contributors/srinvokers/openconvert)](https://github.com/srinvokers/openconvert/graphs/contributors)
-[![Stars](https://img.shields.io/github/stars/srinvokers/openconvert)](https://github.com/srinvokers/openconvert/stargazers)
+[![Contributors](https://img.shields.io/github/contributors/srinvokers/bluuconvert)](https://github.com/srinvokers/bluuconvert/graphs/contributors)
+[![Stars](https://img.shields.io/github/stars/srinvokers/bluuconvert)](https://github.com/srinvokers/bluuconvert/stargazers)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 ## Screenshots
 
-![OpenConvert homepage: drag-and-drop upload, popular conversions, format categories](docs/screenshots/home.png)
+![BluuConvert homepage: drag-and-drop upload, popular conversions, format categories](docs/screenshots/home.png)
 
 <details>
 <summary>Full homepage</summary>
 
-![OpenConvert full homepage](docs/screenshots/home-full.png)
+![BluuConvert full homepage](docs/screenshots/home-full.png)
 
 </details>
 
@@ -161,7 +161,7 @@ Thanks to all contributors.
 
 <a href="https://github.com/srinvokers"><img src="docs/contributors/srinvokers.png" width="80" alt="srinvokers" /></a> <a href="https://github.com/minaverse"><img src="docs/contributors/minaverse.png" width="80" alt="minaverse" /></a>
 
-See the full list on the [contributors page](https://github.com/srinvokers/openconvert/graphs/contributors).
+See the full list on the [contributors page](https://github.com/srinvokers/bluuconvert/graphs/contributors).
 
 ## Dependency licenses
 

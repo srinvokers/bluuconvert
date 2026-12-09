@@ -1,1 +1,1 @@
-"""OpenConvert shared packages."""
+"""BluuConvert shared packages."""

@@ -172,7 +172,7 @@ def _build_zip(succeeded: list[dict]) -> dict:
     Returns ``{"file_id", "filename", "download_url"}``.
     """
     zip_id = new_file_id()
-    zip_filename = f"openconvert-batch-{zip_id[:8]}.zip"
+    zip_filename = f"bluuconvert-batch-{zip_id[:8]}.zip"
     zip_path = outputs_dir() / f"{zip_id}.zip"
     names = _dedupe([r["output_filename"] for r in succeeded])
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:

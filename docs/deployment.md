@@ -1,4 +1,4 @@
-# OpenConvert — Deployment
+# BluuConvert — Deployment
 
 ## Environments
 
@@ -26,7 +26,7 @@ tesseract --version   # expect 5.3.4, langs eng/ind
 ```
 
 ```bash
-cd ~/workspace/openconvert
+cd ~/workspace/bluuconvert
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r apps/api/requirements.txt
@@ -74,7 +74,7 @@ with no external services) and `web` (Next.js, which proxies its
 `/api/*` calls to the `api` service). `web` only starts once `api`
 is healthy. Jobs and files live in the named `storage_data` volume
 (the SQLite DB is pointed at the same volume via
-`OPENCONVERT_DB_PATH`), so `docker compose down` does not delete
+`BLUUCONVERT_DB_PATH`), so `docker compose down` does not delete
 them; use `docker compose down -v` only if you intend to wipe data.
 
 ## Backups
@@ -103,13 +103,13 @@ them; use `docker compose down -v` only if you intend to wipe data.
 
 ## OCR timeout and async execution
 
-- **Per-call OCR timeout:** `OPENCONVERT_OCR_TIMEOUT` (seconds,
+- **Per-call OCR timeout:** `BLUUCONVERT_OCR_TIMEOUT` (seconds,
   default 60, clamped to 5–600; invalid, empty or missing values
   fall back to 60 and never crash startup). The timeout is passed to
   every `pytesseract` call — one call per page for PDFs, one per
   image otherwise. A timed-out call fails the job cleanly with
   `422` and a message like `OCR timed out after 60s on page 2 of 5
-  of the PDF (tune OPENCONVERT_OCR_TIMEOUT)` — no invented text,
+  of the PDF (tune BLUUCONVERT_OCR_TIMEOUT)` — no invented text,
   no hang.
 - **Non-blocking:** `POST /api/v1/conversions` runs the synchronous
   conversion work (including OCR) via `asyncio.to_thread`, and
@@ -143,7 +143,7 @@ docx→pdf 3.04 s, pdf→txt-ocr 1.59 s.
 | API peak RSS | 492 MiB | 530 MiB |
 | /health under load p50 / p95 | 0.48 / 3.55 s (idle 0.03 s) | 0.40 / 2.12 s |
 
-OCR failures are the 60 s per-call timeout (`OPENCONVERT_OCR_TIMEOUT`);
+OCR failures are the 60 s per-call timeout (`BLUUCONVERT_OCR_TIMEOUT`);
 at C25 there were also 2× HTTP 500 from `sqlite3.OperationalError:
 database is locked` on `update_job`.
 

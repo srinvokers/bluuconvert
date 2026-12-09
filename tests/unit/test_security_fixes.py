@@ -140,15 +140,15 @@ def test_safe_basename_splits_backslash():
 # --- L3: Office timeout env parsing never crashes ------------------------
 
 def test_office_timeout_seconds_bad_env(monkeypatch):
-    monkeypatch.setenv("OPENCONVERT_OFFICE_TIMEOUT", "abc")
+    monkeypatch.setenv("BLUUCONVERT_OFFICE_TIMEOUT", "abc")
     assert office_adapter.office_timeout_seconds() == 120
-    monkeypatch.setenv("OPENCONVERT_OFFICE_TIMEOUT", "")
+    monkeypatch.setenv("BLUUCONVERT_OFFICE_TIMEOUT", "")
     assert office_adapter.office_timeout_seconds() == 120
-    monkeypatch.setenv("OPENCONVERT_OFFICE_TIMEOUT", "99999")
+    monkeypatch.setenv("BLUUCONVERT_OFFICE_TIMEOUT", "99999")
     assert office_adapter.office_timeout_seconds() == 600
-    monkeypatch.setenv("OPENCONVERT_OFFICE_TIMEOUT", "1")
+    monkeypatch.setenv("BLUUCONVERT_OFFICE_TIMEOUT", "1")
     assert office_adapter.office_timeout_seconds() == 5
-    monkeypatch.setenv("OPENCONVERT_OFFICE_TIMEOUT", "30")
+    monkeypatch.setenv("BLUUCONVERT_OFFICE_TIMEOUT", "30")
     assert office_adapter.office_timeout_seconds() == 30
 
 

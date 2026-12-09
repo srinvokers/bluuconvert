@@ -19,7 +19,7 @@ out/
 .env.local
 !.env.example
 
-# OpenConvert runtime data (uploads, outputs, job DB) — local only
+# BluuConvert runtime data (uploads, outputs, job DB) — local only
 jobs.db
 storage/uploads/
 storage/outputs/

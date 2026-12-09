@@ -1,4 +1,4 @@
-# Contributing to OpenConvert
+# Contributing to BluuConvert
 
 Thank you for considering a contribution. This guide covers how to set
 up the project, run the checks, and open a pull request.
@@ -17,8 +17,8 @@ The production setup is Docker; local development uses a Python venv
 plus Node.
 
 ```bash
-git clone https://github.com/srinvokers/openconvert.git
-cd openconvert
+git clone https://github.com/srinvokers/bluuconvert.git
+cd bluuconvert
 ```
 
 ### Docker (production stack)

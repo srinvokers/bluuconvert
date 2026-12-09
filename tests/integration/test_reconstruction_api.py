@@ -83,7 +83,7 @@ def _pptx_slide_texts(content):
 def test_pdf_to_docx_contains_sample_text(client):
     content = _convert_and_download(client, SAMPLE, "docx")
     paragraphs, tables = _docx_paragraphs(content)
-    assert "Hello OpenConvert" in paragraphs
+    assert "Hello BluuConvert" in paragraphs
     assert "This is a test PDF generated with reportlab." in paragraphs
     assert tables == []
 
@@ -139,7 +139,7 @@ def test_pdf_to_xlsx_text_fallback_is_labelled(client):
     assert title == "Text"  # not "Tables": no table was detected
     assert cells[0] == ["Page", "Text"]
     flat = [str(v) for row in cells for v in row if v is not None]
-    assert "Hello OpenConvert" in flat
+    assert "Hello BluuConvert" in flat
     assert "This is a test PDF generated with reportlab." in flat
 
 
@@ -160,7 +160,7 @@ def test_pdf_to_pptx_sample_uses_first_line_as_title(client):
     content = _convert_and_download(client, SAMPLE, "pptx")
     slides = _pptx_slide_texts(content)
     assert len(slides) == 1
-    assert slides[0][0].startswith("Hello OpenConvert")
+    assert slides[0][0].startswith("Hello BluuConvert")
     assert "This is a test PDF generated with reportlab." in slides[0][0]
 
 

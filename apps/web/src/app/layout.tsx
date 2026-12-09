@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'OpenConvert — Convert files fast, free, and private',
+  title: 'BluuConvert — Convert files fast, free, and private',
   description: 'Open-source file converter: images, documents and spreadsheets.',
 };
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Generate real test fixtures for OpenConvert.
+"""Generate real test fixtures for BluuConvert.
 
 Run:  PYTHONPATH=$HOME/.local/lib/python3.12/site-packages python3 generate_fixtures.py
 (or from the project venv once it has reportlab/pypdf installed)
 
 Every fixture is a real file with the claimed content -- no placeholders.
-- sample.pdf is built with reportlab so the text "Hello OpenConvert" is
+- sample.pdf is built with reportlab so the text "Hello BluuConvert" is
   real extractable PDF text (not a rasterised image).
 - sample.jpg / sample.png are built with Pillow.
 - sample.xlsx is built with openpyxl.
@@ -38,11 +38,11 @@ def main() -> None:
         os.path.join(HERE, "sample.webp"), "WEBP"
     )
 
-    # sample.pdf — one A4 page, real extractable text "Hello OpenConvert"
+    # sample.pdf — one A4 page, real extractable text "Hello BluuConvert"
     pdf_path = os.path.join(HERE, "sample.pdf")
     c = canvas.Canvas(pdf_path, pagesize=A4)
     c.setFont("Helvetica", 24)
-    c.drawString(72, 750, "Hello OpenConvert")
+    c.drawString(72, 750, "Hello BluuConvert")
     c.setFont("Helvetica", 12)
     c.drawString(72, 720, "This is a test PDF generated with reportlab.")
     c.showPage()
@@ -139,7 +139,7 @@ def main() -> None:
         from docx import Document
 
         doc = Document()
-        doc.add_heading("Hello OpenConvert", level=1)
+        doc.add_heading("Hello BluuConvert", level=1)
         doc.add_paragraph("This is a test DOCX document.")
         doc.save(os.path.join(HERE, "sample.docx"))
     except ImportError:
@@ -151,7 +151,7 @@ def main() -> None:
 
         prs = Presentation()
         slide = prs.slides.add_slide(prs.slide_layouts[0])
-        slide.shapes.title.text = "Hello OpenConvert"
+        slide.shapes.title.text = "Hello BluuConvert"
         slide.placeholders[1].text = "This is a test PPTX presentation."
         prs.save(os.path.join(HERE, "sample.pptx"))
     except ImportError:

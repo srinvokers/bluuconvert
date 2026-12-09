@@ -1,4 +1,4 @@
-// Typed client for the OpenConvert FastAPI backend.
+// Typed client for the BluuConvert FastAPI backend.
 // Base URL: NEXT_PUBLIC_API_URL when set, otherwise same-origin ('') so
 // the browser calls the Next.js /api/* rewrite, which proxies to the
 // api service. A hardcoded http://localhost:8000 default breaks when

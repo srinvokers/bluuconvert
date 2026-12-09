@@ -1,4 +1,4 @@
-# OpenConvert — Supported Formats
+# BluuConvert — Supported Formats
 
 Status legend:
 

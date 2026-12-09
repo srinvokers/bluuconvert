@@ -139,7 +139,7 @@ def test_pdf_to_txt_contains_fixture_text(client):
     assert r.status_code in (200, 201), r.text
     dl = _download(client, r)
     assert dl.status_code == 200
-    assert b"Hello OpenConvert" in dl.content
+    assert b"Hello BluuConvert" in dl.content
 
 
 def test_csv_to_xlsx_is_zip_container(client):
@@ -302,7 +302,7 @@ def test_pdf_ocr_returns_searchable_pdf(client):
     from pypdf import PdfReader
 
     text = "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(dl.content)).pages)
-    assert "OpenConvert" in text
+    assert "BluuConvert" in text
 
 
 # --- Image tools ---------------------------------------------------------

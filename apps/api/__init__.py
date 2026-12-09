@@ -1,1 +1,1 @@
-"""OpenConvert API package."""
+"""BluuConvert API package."""

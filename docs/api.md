@@ -1,4 +1,4 @@
-# OpenConvert — API Reference
+# BluuConvert — API Reference
 
 Base URL: `http://localhost:8000` — all endpoints are under `/api/v1`
 unless noted. Responses are JSON unless the endpoint returns a file.
@@ -251,7 +251,7 @@ curl -F "files=@a.pdf" -F "files=@b.docx" -F "target_format=txt" \
     }
   ],
   "zip_file_id": "<id>",
-  "zip_filename": "openconvert-batch-<id8>.zip",
+  "zip_filename": "bluuconvert-batch-<id8>.zip",
   "zip_download_url": "/api/v1/files/<id>/download"
 }
 ```

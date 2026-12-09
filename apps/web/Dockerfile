@@ -1,6 +1,6 @@
-# OpenConvert web — Next.js 15 frontend.
+# BluuConvert web — Next.js 15 frontend.
 # Build from the repo root:
-#   docker build -f apps/web/Dockerfile -t openconvert-web .
+#   docker build -f apps/web/Dockerfile -t bluuconvert-web .
 FROM node:20-alpine
 
 WORKDIR /app

@@ -1,4 +1,4 @@
-"""OpenConvert API — FastAPI app (Phase 1+2).
+"""BluuConvert API — FastAPI app (Phase 1+2).
 
 Run from the project root:
     .venv/bin/uvicorn apps.api.main:app --host 127.0.0.1 --port 8000
@@ -152,7 +152,7 @@ async def _lifespan(app: FastAPI):
                 pass
 
 
-app = FastAPI(title="OpenConvert API", version=VERSION, lifespan=_lifespan)
+app = FastAPI(title="BluuConvert API", version=VERSION, lifespan=_lifespan)
 app.add_middleware(SecureHeadersMiddleware)
 app.add_middleware(rate_limit.UploadRateLimitMiddleware)
 
@@ -167,7 +167,7 @@ app.include_router(jobs.router, prefix="/api/v1", tags=["jobs"])
 
 @app.get("/api")
 def api_root() -> dict:
-    return {"name": "OpenConvert API", "version": VERSION, "docs": "/docs"}
+    return {"name": "BluuConvert API", "version": VERSION, "docs": "/docs"}
 
 
 def _static_dir() -> Path:

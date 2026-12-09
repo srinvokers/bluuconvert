@@ -1,11 +1,11 @@
-# OpenConvert — production compose file (api + web only).
+# BluuConvert — production compose file (api + web only).
 #
 # No Postgres/Redis/Gotenberg: the code has no clients for them and
 # always uses SQLite (jobs) + local disk (storage) + in-process
 # conversion. The api image bundles LibreOffice and Tesseract, so
 # Office -> PDF and OCR work with no external services. Jobs and
 # uploads live in the named `storage_data` volume; the SQLite DB is
-# pointed at the same volume via OPENCONVERT_DB_PATH so it survives
+# pointed at the same volume via BLUUCONVERT_DB_PATH so it survives
 # container recreation.
 #
 # Usage on a Docker host:
@@ -29,11 +29,11 @@ services:
       # apps/api/services/db.py, packages/shared/storage.py,
       # packages/shared/magic.py):
       STORAGE_PATH: /app/storage
-      OPENCONVERT_DB_PATH: /app/storage/jobs.db
+      BLUUCONVERT_DB_PATH: /app/storage/jobs.db
       MAX_FILE_MB: ${MAX_FILE_MB:-25}
       RETENTION_HOURS: ${RETENTION_HOURS:-1}
-      OPENCONVERT_OFFICE_TIMEOUT: ${OPENCONVERT_OFFICE_TIMEOUT:-120}
-      OPENCONVERT_OCR_TIMEOUT: ${OPENCONVERT_OCR_TIMEOUT:-60}
+      BLUUCONVERT_OFFICE_TIMEOUT: ${BLUUCONVERT_OFFICE_TIMEOUT:-120}
+      BLUUCONVERT_OCR_TIMEOUT: ${BLUUCONVERT_OCR_TIMEOUT:-60}
     volumes:
       - storage_data:/app/storage
     ports:

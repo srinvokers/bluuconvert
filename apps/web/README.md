@@ -1,6 +1,6 @@
-# OpenConvert Web
+# BluuConvert Web
 
-Next.js 14 frontend for the OpenConvert FastAPI backend (`http://localhost:8000` by default, override with `NEXT_PUBLIC_API_URL`).
+Next.js 14 frontend for the BluuConvert FastAPI backend (`http://localhost:8000` by default, override with `NEXT_PUBLIC_API_URL`).
 
 ## Run (Next.js)
 ```bash

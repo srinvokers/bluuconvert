@@ -14,7 +14,7 @@ Safety for the subprocess path (see docs/security.md):
   that path is passed to LibreOffice.
 - Each conversion gets its own LibreOffice user profile dir, so parallel
   conversions cannot fight over one profile lock.
-- Hard timeout (default 120s, env OPENCONVERT_OFFICE_TIMEOUT), output is
+- Hard timeout (default 120s, env BLUUCONVERT_OFFICE_TIMEOUT), output is
   validated as a real PDF (%PDF magic, at least 1 page via pypdf) before
   it is accepted. A corrupt/empty office file yields a ConversionError,
   never a fake PDF.
@@ -52,12 +52,14 @@ OFFICE_TO_PDF = {
 DEFAULT_OFFICE_TIMEOUT = 120
 MIN_OFFICE_TIMEOUT = 5
 MAX_OFFICE_TIMEOUT = 600
-OFFICE_TIMEOUT_ENV = "OPENCONVERT_OFFICE_TIMEOUT"
+OFFICE_TIMEOUT_ENV = "BLUUCONVERT_OFFICE_TIMEOUT"
+# Legacy name still honored for existing deployments.
+_LEGACY_OFFICE_TIMEOUT_ENV = "OPENCONVERT_OFFICE_TIMEOUT"
 
 
 def office_timeout_seconds() -> int:
     """LibreOffice conversion timeout in seconds (env override, clamped)."""
-    raw = os.environ.get(OFFICE_TIMEOUT_ENV)
+    raw = os.environ.get(OFFICE_TIMEOUT_ENV) or os.environ.get(_LEGACY_OFFICE_TIMEOUT_ENV)
     if raw is None or not str(raw).strip():
         return DEFAULT_OFFICE_TIMEOUT
     try:
@@ -106,7 +108,7 @@ def _convert_to_pdf_with_libreoffice(input_path: Path, output_path: Path) -> dic
     if not input_path.is_file() or input_path.stat().st_size == 0:
         raise ConversionError("office file is empty or missing")
 
-    with tempfile.TemporaryDirectory(prefix="openconvert-office-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="bluuconvert-office-") as tmp:
         tmpdir = Path(tmp)
         # Server-generated name only; the user-supplied filename never
         # reaches the command line.

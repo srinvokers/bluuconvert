@@ -1,4 +1,4 @@
-"""Format registry: every source -> target pair OpenConvert knows about.
+"""Format registry: every source -> target pair BluuConvert knows about.
 
 ``status`` is ``"supported"`` when this deployment can do it honestly,
 or ``"docker-required"`` when it needs a service this deployment does

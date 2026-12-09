@@ -1,10 +1,10 @@
-# OpenConvert API — FastAPI + headless LibreOffice + Tesseract.
+# BluuConvert API — FastAPI + headless LibreOffice + Tesseract.
 #
 # The image bundles the two system tools the converters need, so the
 # production container can do Office -> PDF and OCR with no external
 # services (no Postgres/Redis/Gotenberg — jobs live in SQLite, files
 # on local disk; see docker-compose.yml). Build from the repo root:
-#   docker build -f apps/api/Dockerfile -t openconvert-api .
+#   docker build -f apps/api/Dockerfile -t bluuconvert-api .
 FROM python:3.12-slim
 
 # tesseract-ocr (OCR) + libreoffice (Office -> PDF) + curl (healthcheck).

@@ -1,4 +1,4 @@
-/* OpenConvert static fallback — no build step.
+/* BluuConvert static fallback — no build step.
    Talks to the FastAPI backend at same-origin /api/v1/... when served by
    FastAPI at /, and falls back to http://localhost:8000 when opened separately.
    Every button calls a real backend endpoint; unsupported pairs surface the
@@ -30,7 +30,7 @@
 
   var DICT = {
     en: { navConvert:'Convert', navDashboard:'History', navFeatures:'Features', navPrivacy:'Privacy',
-      heroTitle:'Convert files fast, free, and private', heroSub:'Images, documents and spreadsheets — converted in your browser, processed by the OpenConvert API. No sign-up, no watermarks.',
+      heroTitle:'Convert files fast, free, and private', heroSub:'Images, documents and spreadsheets — converted in your browser, processed by the BluuConvert API. No sign-up, no watermarks.',
       dropTitle:'Drag & drop your file here', dropSub:'or click to browse — JPG, PNG, WEBP, PDF, CSV, XLSX, TXT · max 25 MB per file', browse:'Browse files',
       searchPlaceholder:'Search conversions, e.g. JPG to PNG…', popular:'Popular conversions', categories:'Format categories',
       catImages:'Images', catDocuments:'Documents', catSpreadsheets:'Spreadsheets',
@@ -38,16 +38,16 @@
       quality:'Quality', width:'Width (px)', height:'Height (px)', convert:'Convert', converting:'Converting…',
       retry:'Retry', download:'Download result', status:'Status', done:'Done', failed:'Failed', processing:'Processing',
       history:'Recent conversions', historyEmpty:'No conversions yet — your recent jobs will appear here.',
-      featuresTitle:'Why OpenConvert', f1t:'Fast', f1d:'Direct conversion via a focused API — no queues, no accounts.',
+      featuresTitle:'Why BluuConvert', f1t:'Fast', f1d:'Direct conversion via a focused API — no queues, no accounts.',
       f2t:'Private', f2d:'Files are used only for the conversion you request. Nothing is kept longer than needed.',
       f3t:'Free & open', f3d:'Open-source converter. No watermarks, no file-size paywall in this build.',
       privacyTitle:'Privacy', privacyBody:'Uploads are sent to the conversion API only to perform the conversion you asked for. Recent jobs are also listed from the server (job metadata only; files expire after 1 hour). Your own browser history is stored only in your browser (localStorage) — clear it any time.',
-      footer:'OpenConvert — open-source file conversion.', noFile:'Choose a file first', noTarget:'Choose an output format first',
+      footer:'BluuConvert — open-source file conversion.', noFile:'Choose a file first', noTarget:'Choose an output format first',
       fileTooLarge:'File is too large — the limit is 25 MB per file',
       apiOffline:'API is offline — showing supported formats from the built-in list. Conversions will fail until the API is back.',
       clearHistory:'Clear history', refreshHistory:'Refresh', createdAt:'Created', theme:'Toggle theme', language:'Language', removeFile:'Remove file' },
     id: { navConvert:'Konversi', navDashboard:'Riwayat', navFeatures:'Fitur', navPrivacy:'Privasi',
-      heroTitle:'Konversi file cepat, gratis, dan privat', heroSub:'Gambar, dokumen, dan spreadsheet — dikonversi lewat API OpenConvert. Tanpa daftar, tanpa watermark.',
+      heroTitle:'Konversi file cepat, gratis, dan privat', heroSub:'Gambar, dokumen, dan spreadsheet — dikonversi lewat API BluuConvert. Tanpa daftar, tanpa watermark.',
       dropTitle:'Seret & letakkan file Anda di sini', dropSub:'atau klik untuk memilih — JPG, PNG, WEBP, PDF, CSV, XLSX, TXT · maks 25 MB per file', browse:'Pilih file',
       searchPlaceholder:'Cari konversi, mis. JPG ke PNG…', popular:'Konversi populer', categories:'Kategori format',
       catImages:'Gambar', catDocuments:'Dokumen', catSpreadsheets:'Spreadsheet',
@@ -55,11 +55,11 @@
       quality:'Kualitas', width:'Lebar (px)', height:'Tinggi (px)', convert:'Konversi', converting:'Mengonversi…',
       retry:'Coba lagi', download:'Unduh hasil', status:'Status', done:'Selesai', failed:'Gagal', processing:'Memproses',
       history:'Konversi terakhir', historyEmpty:'Belum ada konversi — pekerjaan terakhir Anda akan muncul di sini.',
-      featuresTitle:'Mengapa OpenConvert', f1t:'Cepat', f1d:'Konversi langsung lewat API yang fokus — tanpa antre, tanpa akun.',
+      featuresTitle:'Mengapa BluuConvert', f1t:'Cepat', f1d:'Konversi langsung lewat API yang fokus — tanpa antre, tanpa akun.',
       f2t:'Privat', f2d:'File hanya dipakai untuk konversi yang Anda minta. Tidak disimpan lebih lama dari yang diperlukan.',
       f3t:'Gratis & terbuka', f3d:'Konverter open-source. Tanpa watermark, tanpa batas ukuran berbayar di build ini.',
       privacyTitle:'Privasi', privacyBody:'Unggahan hanya dikirim ke API konversi untuk melakukan konversi yang Anda minta. Pekerjaan terakhir juga ditampilkan dari server (hanya metadata pekerjaan; file kedaluwarsa setelah 1 jam). Riwayat di browser Anda sendiri hanya tersimpan di browser Anda (localStorage) — hapus kapan saja.',
-      footer:'OpenConvert — konversi file open-source.', noFile:'Pilih file terlebih dahulu', noTarget:'Pilih format output terlebih dahulu',
+      footer:'BluuConvert — konversi file open-source.', noFile:'Pilih file terlebih dahulu', noTarget:'Pilih format output terlebih dahulu',
       fileTooLarge:'File terlalu besar — batasnya 25 MB per file',
       apiOffline:'API sedang offline — menampilkan format dari daftar bawaan. Konversi akan gagal sampai API kembali.',
       clearHistory:'Hapus riwayat', refreshHistory:'Muat ulang', createdAt:'Dibuat', theme:'Ganti tema', language:'Bahasa', removeFile:'Hapus file' }

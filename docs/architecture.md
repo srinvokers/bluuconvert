@@ -1,8 +1,8 @@
-# OpenConvert — Architecture
+# BluuConvert — Architecture
 
 ## Overview
 
-OpenConvert is a self-hosted file-conversion service: a FastAPI backend
+BluuConvert is a self-hosted file-conversion service: a FastAPI backend
 (`apps/api`), a Next.js frontend (`apps/web`), and a static fallback
 frontend served by the API itself. Users upload a file, pick a target
 format, and download the result. Jobs are tracked by id and can be
@@ -57,7 +57,7 @@ installed (e.g. OCR without Tesseract) return **501** (see
 ## Storage: SQLite + local disk everywhere
 
 - **Local VM dev (this machine):** jobs are stored in a SQLite file
-  (`apps/api/jobs.db`, overridable with `OPENCONVERT_DB_PATH`) and
+  (`apps/api/jobs.db`, overridable with `BLUUCONVERT_DB_PATH`) and
   files under `storage/uploads` / `storage/outputs` (overridable with
   `STORAGE_PATH`).
 - **Production (`docker-compose.yml`):** the same code runs in

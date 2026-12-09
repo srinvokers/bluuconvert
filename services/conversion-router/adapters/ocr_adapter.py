@@ -14,7 +14,7 @@ Blank/corrupt input raises :class:`ConversionError` — never invented
 text. Tesseract missing raises :class:`ConversionNotSupported` (501).
 
 Each Tesseract call is bounded by a per-call timeout (see
-:func:`ocr_timeout_seconds`, env ``OPENCONVERT_OCR_TIMEOUT``, default
+:func:`ocr_timeout_seconds`, env ``BLUUCONVERT_OCR_TIMEOUT``, default
 60s, clamped to 5..600s). A timed-out call raises :class:`ConversionError`
 with a clear message instead of hanging the job.
 """
@@ -51,21 +51,23 @@ OCR_DPI = 300
 MAX_OCR_PDF_PAGES = 100
 
 # Per-call Tesseract timeout (seconds). Overridable with the
-# OPENCONVERT_OCR_TIMEOUT env var; see ocr_timeout_seconds().
+# BLUUCONVERT_OCR_TIMEOUT env var; see ocr_timeout_seconds().
 DEFAULT_OCR_TIMEOUT = 60
 MIN_OCR_TIMEOUT = 5
 MAX_OCR_TIMEOUT = 600
-OCR_TIMEOUT_ENV = "OPENCONVERT_OCR_TIMEOUT"
+OCR_TIMEOUT_ENV = "BLUUCONVERT_OCR_TIMEOUT"
+# Legacy name still honored for existing deployments.
+_LEGACY_OCR_TIMEOUT_ENV = "OPENCONVERT_OCR_TIMEOUT"
 
 
 def ocr_timeout_seconds() -> int:
     """Per-call OCR timeout in seconds.
 
-    Reads ``OPENCONVERT_OCR_TIMEOUT``; invalid, empty or missing values
+    Reads ``BLUUCONVERT_OCR_TIMEOUT``; invalid, empty or missing values
     fall back to the default (60s) and out-of-range values are clamped
     to 5..600s. Never raises — a bad env var must not crash startup.
     """
-    raw = os.environ.get(OCR_TIMEOUT_ENV)
+    raw = os.environ.get(OCR_TIMEOUT_ENV) or os.environ.get(_LEGACY_OCR_TIMEOUT_ENV)
     if raw is None or not str(raw).strip():
         return DEFAULT_OCR_TIMEOUT
     try:

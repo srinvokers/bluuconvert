@@ -164,7 +164,7 @@ export default function Home() {
     <div className="min-h-screen">
       <header className="sticky top-0 z-10 border-b border-gray-200 bg-white/90 backdrop-blur dark:border-gray-800 dark:bg-gray-950/90">
         <nav className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3" aria-label="Main">
-          <a href="#" className="text-xl font-bold text-blue-600">OpenConvert</a>
+          <a href="#" className="text-xl font-bold text-blue-600">BluuConvert</a>
           <div className="hidden gap-6 text-sm md:flex">
             <a href="#convert" className="hover:text-blue-600">{t.navConvert}</a>
             <a href="#history" className="hover:text-blue-600">{t.navDashboard}</a>

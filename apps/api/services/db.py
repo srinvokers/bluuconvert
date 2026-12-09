@@ -7,7 +7,7 @@ Tables (no document contents in the DB, only paths + metadata):
 - conversion_files(id, job_id, input_storage_path, output_storage_path,
   output_filename, mime_type, file_size, created_at)
 
-DB file: apps/api/jobs.db (gitignored), unless OPENCONVERT_DB_PATH
+DB file: apps/api/jobs.db (gitignored), unless BLUUCONVERT_DB_PATH
 is set (tests point it at a temp file; Docker points it at the
 storage volume so the DB survives container recreation).
 """
@@ -20,7 +20,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 DB_PATH = Path(
-    os.environ.get("OPENCONVERT_DB_PATH")
+    os.environ.get("BLUUCONVERT_DB_PATH")
+    or os.environ.get("OPENCONVERT_DB_PATH")  # legacy name, still honored
     or Path(__file__).resolve().parent.parent / "jobs.db"
 )
 

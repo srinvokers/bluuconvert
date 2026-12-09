@@ -27,7 +27,7 @@ ZIP_MAGIC = b"PK\x03\x04"
 def _text_image_bytes() -> io.BytesIO:
     """A real JPEG with real rendered text, for the OCR leg."""
     img = Image.new("RGB", (600, 200), "white")
-    ImageDraw.Draw(img).text((20, 80), "Hello OpenConvert", fill="black")
+    ImageDraw.Draw(img).text((20, 80), "Hello BluuConvert", fill="black")
     buf = io.BytesIO()
     img.save(buf, "JPEG")
     buf.seek(0)
@@ -92,9 +92,9 @@ def test_batch_mixed_types_to_txt_returns_zip_of_three(client):
     # pdf and docx both produce "sample.txt", so one is de-duplicated.
     assert set(entries) == {"ocr-text.txt", "sample.txt", "sample (2).txt"}, entries
     ocr_text = entries["ocr-text.txt"].decode("utf-8", errors="ignore")
-    assert "Hello" in ocr_text and "openconvert" in ocr_text.lower()
+    assert "Hello" in ocr_text and "bluuconvert" in ocr_text.lower()
     txt_contents = [entries["sample.txt"], entries["sample (2).txt"]]
-    assert all(b"Hello OpenConvert" in c for c in txt_contents)
+    assert all(b"Hello BluuConvert" in c for c in txt_contents)
 
 
 # --- (b) one corrupt file must not abort the good ones -----------------
@@ -123,7 +123,7 @@ def test_batch_corrupt_file_fails_per_file_good_files_still_zip(client):
 
     entries = _zip_entries(client, body)
     assert set(entries) == {"sample.txt", "sample (2).txt"}, entries
-    assert all(b"Hello OpenConvert" in c for c in entries.values())
+    assert all(b"Hello BluuConvert" in c for c in entries.values())
 
 
 # --- (c) unsupported pair is a per-file failure, not a crash -----------
@@ -170,4 +170,4 @@ def test_batch_blank_image_ocr_failure_does_not_abort_batch(client):
     assert by_name["sample.pdf"]["status"] == "completed"
     entries = _zip_entries(client, body)
     assert set(entries) == {"sample.txt"}, entries
-    assert b"Hello OpenConvert" in entries["sample.txt"]
+    assert b"Hello BluuConvert" in entries["sample.txt"]

@@ -1,1 +1,1 @@
-"""Shared helpers for OpenConvert services and API."""
+"""Shared helpers for BluuConvert services and API."""
